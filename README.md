@@ -16,16 +16,16 @@ Aplicación móvil desarrollada con React Native y Expo SDK 58 (TypeScript estri
 - **Rol Paciente**: No existe aún en el backend. La interfaz implementa el cascarón de navegación con un estado explícito de `[Pendiente de Backend]`. Política S0: nunca se inventan endpoints ni se simulan datos en producción.
 
 ## Recursos Nativos Integrados (S5)
-1. **Micrófono y Reconocimiento de Voz (`expo-speech-recognition`)**: Reconocimiento en `es-BO`/`es-ES` para consultas y generación de reportes por comando de voz.
-2. **Biometría (`expo-local-authentication`)**: Huella / Face Unlock para desbloquear la sesión y autorizar operaciones sensibles.
+1. **Micrófono y Reconocimiento de Voz (`expo-speech-recognition`)**: Reconocimiento en `es-BO`/`es-ES` para consultas y generación de reportes por comando de voz con auto-submit final.
+2. **Biometría (`expo-local-authentication`)**: Huella / Face Unlock para desbloquear sesión y confirmar obligatoriamente acciones sensibles de exportación/compartición de reportes (si se cancela o deniega, se aborta la descarga).
 3. **Cámara y Selector de Documentos (`expo-camera` + `expo-image-picker`)**: Captura y previsualización de documentos clínicos.
-4. **Notificaciones Locales (`expo-notifications`)**: Alertas locales programadas para reportes finalizados y recordatorios de citas.
-5. **Descarga y Share Sheet (`expo-file-system` + `expo-sharing`)**: Descarga directa de archivos PDF/XLSX compartibles nativamente.
+4. **Notificaciones Locales (`expo-notifications`)**: Alertas locales para reportes listos y recordatorios de citas reales sincronizados directamente desde MS3 (`scheduleAppointmentReminder`), programables individualmente o por lote.
+5. **Descarga y Share Sheet (`expo-file-system` + `expo-sharing`)**: Descarga directa de archivos PDF/XLSX con apertura del diálogo nativo de compartir y paridad 401.
 
 ## Pantallas del Administrador (S6)
-- **KPIs**: Panel con los 10 KPIs ejecutivos (5 financieros de MS1 y 5 de agenda/stock de MS3), con nota aclaratoria para el cobro nominal QR (S2).
-- **Reportes e IA**: Entrada de instrucciones escritas y por voz que ejecutan `ejecutarAgenteErp`, previsualización de tabla generada y descarga/compartición de reportes en PDF y Excel. Menú de constructor manual desactivado con etiqueta `[Pendiente de Backend]`.
-- **Citas**: Listado desde MS3 `GET /api/agendamiento/citas` con probabilidad de inasistencia, nivel de riesgo ML (ALTO/MEDIO/BAJO), recomendaciones operativas y features imputadas (`edad`, `anticipacionReserva`).
+- **KPIs**: Panel con los 10 KPIs ejecutivos (5 financieros de MS1 y 5 de agenda/stock de MS3), filtro de período editable y validado (S4, máx 366 días), nota para el cobro nominal QR (S2), y modal drill-down con gráfico interactivo y tabla respaldatoria al pulsar cualquiera de las 10 tarjetas.
+- **Reportes e IA**: Entrada de instrucciones escritas y por voz con auto-submit (`ejecutarAgenteErp`), previsualización de tabla generada, confirmación biométrica previa y exportación en PDF y Excel. Constructor manual con selección de entidad, columnas en orden, filtros dinámicos, renderizado de filas y aviso de tope de 500 filas (`filasTruncadas`).
+- **Citas**: Listado desde MS3 `GET /api/agendamiento/citas` con probabilidad de inasistencia, nivel de riesgo ML (ALTO/MEDIO/BAJO), recomendaciones operativas, features imputadas y botón individual/por lote para programar recordatorios locales derivados de citas reales.
 
 ---
 
