@@ -28,9 +28,15 @@ class AuthManager {
   private listeners: Set<AuthListener> = new Set();
   private onUnauthorizedCallback: (() => void) | null = null;
   private refreshFn: RefreshTokenFn | null = null;
+  private sessionEpoch: number = 0;
+  private refreshPromise: Promise<boolean> | null = null;
 
   public getState(): AuthState {
     return { ...this.state };
+  }
+
+  public getSessionEpoch(): number {
+    return this.sessionEpoch;
   }
 
   public subscribe(listener: AuthListener): () => void {
@@ -51,11 +57,19 @@ class AuthManager {
 
   public async refreshToken(): Promise<boolean> {
     if (!this.refreshFn) return false;
-    try {
-      return await this.refreshFn();
-    } catch {
-      return false;
+    if (this.refreshPromise) {
+      return this.refreshPromise;
     }
+    this.refreshPromise = (async () => {
+      try {
+        return await this.refreshFn!();
+      } catch {
+        return false;
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+    return this.refreshPromise;
   }
 
   public async triggerUnauthorized(): Promise<void> {
@@ -74,7 +88,7 @@ class AuthManager {
 
     if (isTokenExpired(tokens.accessToken)) {
       if (tokens.refreshToken && this.refreshFn) {
-        const refreshed = await this.refreshFn();
+        const refreshed = await this.refreshToken();
         if (refreshed) {
           return this.getState();
         }
@@ -87,12 +101,37 @@ class AuthManager {
     return this.applyToken(tokens.accessToken, tokens.refreshToken, tokens.idToken);
   }
 
-  public async setSession(tokens: StoredTokens): Promise<AuthState> {
+  public async setSession(
+    tokens: StoredTokens,
+    options?: { expectedEpoch?: number; newSession?: boolean }
+  ): Promise<AuthState | null> {
+    if (options?.expectedEpoch !== undefined && options.expectedEpoch !== this.sessionEpoch) {
+      return null;
+    }
+
+    const payload = parseJwtPayload(tokens.accessToken);
+    const newSub = payload?.sub;
+    const newUsername = payload?.preferred_username || payload?.name;
+
+    const currentPayload = this.state.accessToken ? parseJwtPayload(this.state.accessToken) : null;
+    const currentSub = currentPayload?.sub;
+    const currentUsername = this.state.username;
+
+    const isDifferentUser =
+      (Boolean(newSub) && Boolean(currentSub) && newSub !== currentSub) ||
+      (Boolean(newUsername) && Boolean(currentUsername) && newUsername !== currentUsername);
+
+    if (!this.state.isAuthenticated || isDifferentUser || options?.newSession) {
+      this.sessionEpoch++;
+    }
+
     await saveTokens(tokens);
     return this.applyToken(tokens.accessToken, tokens.refreshToken, tokens.idToken);
   }
 
   public async logout(): Promise<void> {
+    this.sessionEpoch++;
+    this.refreshPromise = null;
     await clearStoredTokens();
     this.setState({
       isAuthenticated: false,

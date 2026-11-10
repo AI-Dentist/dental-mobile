@@ -186,4 +186,188 @@ describe('T1b - Session Lifecycle, Expired Tokens, Role Deny Screen, and 401 Par
       expect(logoutUrl).toContain('/protocol/openid-connect/logout');
     });
   });
+
+  describe('5. Session identity invalidation barrier on logout / race conditions (S3, S8)', () => {
+    const originalFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
+
+    it('controlled deferred refresh during 401: performOidcLogout prevents late refresh resurrection and stale retry', async () => {
+      const oldToken = makeMockJwt(['ADMIN']);
+      await authManager.setSession({
+        accessToken: oldToken,
+        refreshToken: 'old_refresh_token_123',
+        idToken: 'old_id_token_123',
+      });
+
+      let resolveRefresh!: (value: any) => void;
+      const deferredRefreshPromise = new Promise((resolve) => {
+        resolveRefresh = resolve;
+      });
+      (AuthSession.refreshAsync as jest.Mock).mockImplementation(() => deferredRefreshPromise);
+
+      let fetchCalls = 0;
+      global.fetch = jest.fn().mockImplementation(() => {
+        fetchCalls++;
+        if (fetchCalls === 1) {
+          return Promise.resolve({
+            ok: false,
+            status: 401,
+            statusText: 'Unauthorized',
+            headers: { get: () => 'application/json' },
+            json: async () => ({ error: 'Token expired' }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ success: true, retried: true }),
+        });
+      });
+
+      let caughtError: any = null;
+      const requestPromise = apiFetch('https://example.com/api/test').catch((err) => {
+        caughtError = err;
+      });
+
+      // Allow apiFetch to run until refreshAsync is invoked
+      await waitFor(() => {
+        expect(AuthSession.refreshAsync).toHaveBeenCalled();
+      });
+
+      // User performs OIDC logout while refresh is pending
+      await performOidcLogout(mockDiscovery);
+      expect(authManager.getState().isAuthenticated).toBe(false);
+      expect(await tokenStorage.getStoredTokens()).toBeNull();
+
+      // Late refresh resolves
+      const refreshedToken = makeMockJwt(['ADMIN']);
+      resolveRefresh({
+        accessToken: refreshedToken,
+        refreshToken: 'new_resurrected_refresh',
+        idToken: 'new_resurrected_id',
+        tokenType: 'Bearer',
+      });
+
+      await requestPromise;
+
+      // Invalidation barrier must hold:
+      // 1. Remains logged out
+      expect(authManager.getState().isAuthenticated).toBe(false);
+      expect(authManager.getState().accessToken).toBeNull();
+      // 2. Stored tokens remain null (no resurrection or idToken persistence)
+      expect(await tokenStorage.getStoredTokens()).toBeNull();
+      // 3. Stale request was not retried
+      expect(fetchCalls).toBe(1);
+      expect(caughtError).toBeTruthy();
+    });
+
+    it('stale refresh from previous session does not overwrite newly logged-in different session', async () => {
+      const userAToken = makeMockJwt(['ADMIN']);
+      await authManager.setSession({
+        accessToken: userAToken,
+        refreshToken: 'user_a_refresh',
+        idToken: 'user_a_id',
+      });
+
+      let resolveRefreshUserA!: (value: any) => void;
+      const deferredRefreshPromise = new Promise((resolve) => {
+        resolveRefreshUserA = resolve;
+      });
+      (AuthSession.refreshAsync as jest.Mock).mockImplementation(() => deferredRefreshPromise);
+
+      // Trigger refresh for User A in background
+      const refreshPromise = authManager.refreshToken();
+
+      await waitFor(() => {
+        expect(AuthSession.refreshAsync).toHaveBeenCalled();
+      });
+
+      // While refresh is pending, User B logs in
+      const userBPayload = btoa(
+        JSON.stringify({
+          sub: 'user-b-id',
+          preferred_username: 'user_b_doctor',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          realm_access: { roles: ['ADMIN'] },
+        })
+      );
+      const userBToken = `header.${userBPayload}.sig`;
+
+      await authManager.setSession({
+        accessToken: userBToken,
+        refreshToken: 'user_b_refresh',
+        idToken: 'user_b_id_token',
+      });
+
+      expect(authManager.getState().username).toBe('user_b_doctor');
+
+      // Now User A's refresh resolves
+      resolveRefreshUserA({
+        accessToken: userAToken,
+        refreshToken: 'stale_user_a_refresh',
+        idToken: 'stale_user_a_id',
+        tokenType: 'Bearer',
+      });
+
+      const refreshResult = await refreshPromise;
+      expect(refreshResult).toBe(false);
+
+      // User B session must remain intact and not overwritten
+      expect(authManager.getState().username).toBe('user_b_doctor');
+      expect(authManager.getState().accessToken).toBe(userBToken);
+      const stored = await tokenStorage.getStoredTokens();
+      expect(stored?.refreshToken).toBe('user_b_refresh');
+      expect(stored?.idToken).toBe('user_b_id_token');
+    });
+
+    it('ordinary successful refresh without concurrent logout or session change proceeds normally', async () => {
+      const initialToken = makeMockJwt(['ADMIN']);
+      await authManager.setSession({
+        accessToken: initialToken,
+        refreshToken: 'initial_refresh_token',
+        idToken: 'initial_id_token',
+      });
+
+      const refreshedToken = makeMockJwt(['ADMIN', 'PACIENTE']);
+      (AuthSession.refreshAsync as jest.Mock).mockResolvedValue({
+        accessToken: refreshedToken,
+        refreshToken: 'updated_refresh_token',
+        idToken: 'updated_id_token',
+        tokenType: 'Bearer',
+      });
+
+      let fetchCalls = 0;
+      global.fetch = jest.fn().mockImplementation((_url, init) => {
+        fetchCalls++;
+        if (fetchCalls === 1) {
+          return Promise.resolve({
+            ok: false,
+            status: 401,
+            statusText: 'Unauthorized',
+            headers: { get: () => 'application/json' },
+            json: async () => ({ error: 'Token expired' }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ success: true, authHeader: init.headers['Authorization'] }),
+        });
+      });
+
+      const res = await apiFetch('https://example.com/api/normal-refresh');
+      expect(res.success).toBe(true);
+      expect(res.authHeader).toBe(`Bearer ${refreshedToken}`);
+      expect(fetchCalls).toBe(2);
+      expect(authManager.getState().accessToken).toBe(refreshedToken);
+      const stored = await tokenStorage.getStoredTokens();
+      expect(stored?.refreshToken).toBe('updated_refresh_token');
+      expect(stored?.idToken).toBe('updated_id_token');
+    });
+  });
 });

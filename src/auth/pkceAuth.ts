@@ -63,11 +63,14 @@ export async function handleCodeExchange(
     discovery
   );
 
-  await authManager.setSession({
-    accessToken: tokenResult.accessToken,
-    refreshToken: tokenResult.refreshToken,
-    idToken: tokenResult.idToken,
-  });
+  await authManager.setSession(
+    {
+      accessToken: tokenResult.accessToken,
+      refreshToken: tokenResult.refreshToken,
+      idToken: tokenResult.idToken,
+    },
+    { newSession: true }
+  );
 
   return tokenResult;
 }
@@ -80,29 +83,57 @@ export async function refreshAccessToken(
   discovery?: DiscoveryDocument | null
 ): Promise<TokenResponse | null> {
   const activeDiscovery = discovery || getKeycloakDiscovery(config.keycloakIssuer);
+  const sessionEpochAtStart = authManager.getSessionEpoch();
   const stored = await getStoredTokens();
   if (!stored || !stored.refreshToken) {
     return null;
   }
+  const startingRefreshToken = stored.refreshToken;
 
   try {
     const refreshed = await refreshAsync(
       {
         clientId: config.keycloakClientId,
-        refreshToken: stored.refreshToken,
+        refreshToken: startingRefreshToken,
       },
       activeDiscovery
     );
 
-    await authManager.setSession({
-      accessToken: refreshed.accessToken,
-      refreshToken: refreshed.refreshToken || stored.refreshToken,
-      idToken: refreshed.idToken || stored.idToken,
-    });
+    // Invalidation barrier: verify that the session has not been logged out,
+    // invalidated, or replaced while refreshAsync was pending.
+    const currentEpoch = authManager.getSessionEpoch();
+    const latestStored = await getStoredTokens();
+
+    const isSessionValid =
+      currentEpoch === sessionEpochAtStart &&
+      latestStored !== null &&
+      latestStored.refreshToken === startingRefreshToken;
+
+    if (!isSessionValid) {
+      // Stale refresh: user logged out, session changed, or tokens were cleared.
+      // Stale refresh must neither persist tokens nor retry stale request nor overwrite a newly logged-in session.
+      return null;
+    }
+
+    const sessionResult = await authManager.setSession(
+      {
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken || startingRefreshToken,
+        idToken: refreshed.idToken || stored.idToken,
+      },
+      { expectedEpoch: sessionEpochAtStart }
+    );
+
+    if (!sessionResult) {
+      return null;
+    }
 
     return refreshed;
   } catch (err) {
-    await authManager.logout();
+    // Only trigger clean logout if the failure occurred on the still-current session
+    if (authManager.getSessionEpoch() === sessionEpochAtStart) {
+      await authManager.logout();
+    }
     return null;
   }
 }

@@ -33,6 +33,8 @@ export async function apiFetch<T = any>(
     ...(headers as Record<string, string>),
   };
 
+  const initialEpoch = authManager.getSessionEpoch();
+
   if (authenticated) {
     const token = authManager.getState().accessToken;
     if (token) {
@@ -48,9 +50,14 @@ export async function apiFetch<T = any>(
   if (response.status === 401 && authenticated) {
     const refreshed = await authManager.refreshToken();
     if (refreshed) {
-      const newToken = authManager.getState().accessToken;
-      if (newToken) {
-        requestHeaders['Authorization'] = `Bearer ${newToken}`;
+      const currentEpoch = authManager.getSessionEpoch();
+      const currentState = authManager.getState();
+      if (
+        currentEpoch === initialEpoch &&
+        currentState.isAuthenticated &&
+        currentState.accessToken
+      ) {
+        requestHeaders['Authorization'] = `Bearer ${currentState.accessToken}`;
         response = await fetch(url, {
           ...rest,
           headers: requestHeaders,
@@ -60,7 +67,10 @@ export async function apiFetch<T = any>(
   }
 
   if (response.status === 401) {
-    await authManager.triggerUnauthorized();
+    const currentEpoch = authManager.getSessionEpoch();
+    if (currentEpoch === initialEpoch && authManager.getState().isAuthenticated) {
+      await authManager.triggerUnauthorized();
+    }
     throw new ApiError('Sesión expirada o no autorizada (401)', 401);
   }
 
