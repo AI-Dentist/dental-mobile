@@ -1,12 +1,49 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Alert } from 'react-native';
 import { fetchCitas, CitaItem } from '../api/adminApi';
+import { scheduleAppointmentReminder } from '../native/resources';
 
 export const CitasScreen: React.FC = () => {
   const [citas, setCitas] = useState<CitaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mlDisponible, setMlDisponible] = useState(false);
+  const [scheduledReminders, setScheduledReminders] = useState<Record<string, string>>({});
+  const [syncingReminders, setSyncingReminders] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
+
+  const handleScheduleReminder = async (cita: CitaItem) => {
+    try {
+      const res = await scheduleAppointmentReminder(cita);
+      setScheduledReminders((prev) => ({
+        ...prev,
+        [cita.id]: `Recordatorio programado (${res.fechaHora})`,
+      }));
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'No se pudo programar el recordatorio');
+    }
+  };
+
+  const handleSyncAllReminders = async () => {
+    if (citas.length === 0) return;
+    setSyncingReminders(true);
+    setSyncStatus(null);
+    try {
+      let count = 0;
+      const nextScheduled: Record<string, string> = { ...scheduledReminders };
+      for (const cita of citas) {
+        const res = await scheduleAppointmentReminder(cita);
+        nextScheduled[cita.id] = `Recordatorio programado (${res.fechaHora})`;
+        count++;
+      }
+      setScheduledReminders(nextScheduled);
+      setSyncStatus(`${count} recordatorios sincronizados desde citas reales de MS3`);
+    } catch (err: any) {
+      setSyncStatus(`Error al sincronizar recordatorios: ${err.message || 'Error'}`);
+    } finally {
+      setSyncingReminders(false);
+    }
+  };
 
   const loadCitas = async () => {
     setLoading(true);
@@ -46,6 +83,21 @@ export const CitasScreen: React.FC = () => {
         <Text style={styles.subtitle}>
           MS3 REST (`/api/agendamiento/citas`) • ML No-Show: {mlDisponible ? 'Activo' : 'Offline'}
         </Text>
+        <TouchableOpacity
+          style={styles.syncBtn}
+          onPress={handleSyncAllReminders}
+          disabled={syncingReminders || citas.length === 0}
+          testID="sync-all-reminders-btn"
+        >
+          <Text style={styles.syncBtnText}>
+            {syncingReminders ? 'Sincronizando recordatorios...' : '🔔 Sincronizar recordatorios de citas'}
+          </Text>
+        </TouchableOpacity>
+        {syncStatus ? (
+          <View style={styles.syncStatusBox} testID="sync-reminders-status">
+            <Text style={styles.syncStatusText}>✅ {syncStatus}</Text>
+          </View>
+        ) : null}
       </View>
 
       {loading ? (
@@ -109,6 +161,22 @@ export const CitasScreen: React.FC = () => {
                     <Text style={styles.imputedText}>
                       Features imputadas: {cita.featuresImputadas.join(', ')}
                     </Text>
+                  ) : null}
+                </View>
+
+                {/* Local Notification Reminder derived from real MS3 appointment (S5, S6) */}
+                <View style={styles.reminderActionsRow}>
+                  <TouchableOpacity
+                    style={styles.reminderBtn}
+                    onPress={() => handleScheduleReminder(cita)}
+                    testID={`cita-reminder-btn-${cita.id}`}
+                  >
+                    <Text style={styles.reminderBtnText}>🔔 Recordatorio Local</Text>
+                  </TouchableOpacity>
+                  {scheduledReminders[cita.id] ? (
+                    <View style={styles.reminderStatusBadge} testID={`cita-reminder-status-${cita.id}`}>
+                      <Text style={styles.reminderStatusText}>✅ {scheduledReminders[cita.id]}</Text>
+                    </View>
                   ) : null}
                 </View>
               </View>
@@ -272,5 +340,67 @@ const styles = StyleSheet.create({
     color: '#9CA3AF',
     fontStyle: 'italic',
     marginTop: 2,
+  },
+  syncBtn: {
+    marginTop: 10,
+    backgroundColor: '#2563EB',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  syncBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  syncStatusBox: {
+    marginTop: 8,
+    backgroundColor: '#D1FAE5',
+    borderColor: '#6EE7B7',
+    borderWidth: 1,
+    borderRadius: 6,
+    padding: 8,
+  },
+  syncStatusText: {
+    color: '#065F46',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  reminderActionsRow: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  reminderBtn: {
+    backgroundColor: '#EEF2FF',
+    borderColor: '#C7D2FE',
+    borderWidth: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  reminderBtnText: {
+    color: '#3730A3',
+    fontWeight: '600',
+    fontSize: 12,
+  },
+  reminderStatusBadge: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  reminderStatusText: {
+    color: '#047857',
+    fontSize: 11,
+    fontWeight: '500',
   },
 });

@@ -119,6 +119,44 @@ export async function scheduleLocalNotification(
   return id;
 }
 
+export interface AppointmentReminderScheduleResult {
+  notificationId: string;
+  citaId: string;
+  fechaHora: string;
+  secondsAhead: number;
+}
+
+/**
+ * Derives a local notification reminder from an actual MS3 appointment (S5, S6).
+ */
+export async function scheduleAppointmentReminder(
+  cita: { id: string; motivo?: string | null; fechaHora: string; pacienteId?: string },
+  bufferMinutes = 60
+): Promise<AppointmentReminderScheduleResult> {
+  const citaDate = new Date(cita.fechaHora);
+  const now = new Date();
+  const diffMillis = citaDate.getTime() - now.getTime();
+
+  let targetSeconds = Math.round((diffMillis - bufferMinutes * 60 * 1000) / 1000);
+  if (targetSeconds <= 0) {
+    targetSeconds = Math.max(1, Math.round(diffMillis / 1000));
+  }
+  if (isNaN(targetSeconds) || targetSeconds <= 0) {
+    targetSeconds = 1;
+  }
+
+  const title = 'Recordatorio de Cita Odontológica';
+  const body = `Cita de ${cita.motivo || 'Consulta'} programada para ${cita.fechaHora}`;
+
+  const notificationId = await scheduleLocalNotification(title, body, targetSeconds);
+  return {
+    notificationId,
+    citaId: cita.id,
+    fechaHora: cita.fechaHora,
+    secondsAhead: targetSeconds,
+  };
+}
+
 /**
  * 5. File System & Sharing (expo-file-system + expo-sharing)
  * Downloads real PDF/XLSX report files from the export endpoint and opens the native share sheet.
