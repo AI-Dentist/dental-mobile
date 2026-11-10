@@ -16,7 +16,7 @@ jest.mock('../src/native/resources', () => ({
 }));
 
 describe('Local reminders derived from actual MS3 appointments (S5, S6)', () => {
-  const mockCitas: adminApi.CitasAgendaResponse = {
+  const mockCitas: { citas: adminApi.CitaItem[]; total: number; mlDisponible: boolean } = {
     total: 2,
     mlDisponible: true,
     citas: [
