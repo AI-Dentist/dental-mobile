@@ -1,0 +1,158 @@
+import * as LocalAuthentication from 'expo-local-authentication';
+import * as SpeechRecognition from 'expo-speech-recognition';
+import * as Camera from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
+import * as Notifications from 'expo-notifications';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+
+/**
+ * 1. Biometrics (expo-local-authentication)
+ * Used to unlock saved sessions and authorize sensitive actions.
+ */
+export async function authenticateWithBiometrics(
+  promptMessage = 'Autenticación biométrica Dental Mobile'
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const hasHardware = await LocalAuthentication.hasHardwareAsync();
+    if (!hasHardware) {
+      return { success: false, error: 'Dispositivo sin hardware biométrico' };
+    }
+    const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+    if (!isEnrolled) {
+      return { success: false, error: 'No hay biometría registrada en el dispositivo' };
+    }
+    const result = await LocalAuthentication.authenticateAsync({
+      promptMessage,
+      fallbackLabel: 'Usar credenciales',
+      cancelLabel: 'Cancelar',
+    });
+    return { success: result.success, error: result.success ? undefined : result.error };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error biométrico' };
+  }
+}
+
+/**
+ * 2. Speech Recognition (expo-speech-recognition)
+ * Microphone + speech recognition in es-BO / es-ES for voice report requests.
+ */
+export async function requestSpeechRecognitionPermissions(): Promise<boolean> {
+  try {
+    const res = await SpeechRecognition.ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    return res.status === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 3. Camera & Document Preview (expo-camera + expo-image-picker)
+ * Captures and previews clinical documents (target S3 arrives in later phases).
+ */
+export async function captureDocumentImage(): Promise<string | null> {
+  const perm = await ImagePicker.requestCameraPermissionsAsync();
+  if (!perm.granted) {
+    return null;
+  }
+  const result = await ImagePicker.launchCameraAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    quality: 0.8,
+  });
+  if (!result.canceled && result.assets && result.assets.length > 0) {
+    return result.assets[0].uri;
+  }
+  return null;
+}
+
+export async function pickDocumentImage(): Promise<string | null> {
+  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!perm.granted) {
+    return null;
+  }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    quality: 0.8,
+  });
+  if (!result.canceled && result.assets && result.assets.length > 0) {
+    return result.assets[0].uri;
+  }
+  return null;
+}
+
+/**
+ * 4. Notifications (expo-notifications)
+ * Local notifications for report-ready and appointment reminders.
+ */
+export async function configureNotifications(): Promise<void> {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldPresentAlert: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
+
+export async function scheduleLocalNotification(
+  title: string,
+  body: string,
+  secondsFromNow = 1
+): Promise<string> {
+  const id = await Notifications.scheduleNotificationAsync({
+    content: {
+      title,
+      body,
+      sound: true,
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: Math.max(1, secondsFromNow),
+    },
+  });
+  return id;
+}
+
+/**
+ * 5. File System & Sharing (expo-file-system + expo-sharing)
+ * Downloads real PDF/XLSX report files from the export endpoint and opens the native share sheet.
+ */
+export async function downloadAndShareReport(
+  exportUrl: string,
+  filename: string,
+  authToken?: string | null
+): Promise<{ success: boolean; localUri?: string; error?: string }> {
+  try {
+    const isSharingAvailable = await Sharing.isAvailableAsync();
+    const destinationUri = `${FileSystem.documentDirectory || FileSystem.cacheDirectory || ''}${filename}`;
+
+    const headers: Record<string, string> = {};
+    if (authToken) {
+      headers['Authorization'] = `Bearer ${authToken}`;
+    }
+
+    const downloadResult = await FileSystem.downloadAsync(exportUrl, destinationUri, {
+      headers,
+    });
+
+    if (downloadResult.status !== 200) {
+      return {
+        success: false,
+        error: `Error al descargar archivo (HTTP ${downloadResult.status})`,
+      };
+    }
+
+    if (isSharingAvailable) {
+      await Sharing.shareAsync(downloadResult.uri);
+    }
+
+    return { success: true, localUri: downloadResult.uri };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Error al descargar o compartir archivo' };
+  }
+}
