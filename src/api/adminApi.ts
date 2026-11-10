@@ -11,6 +11,30 @@ export interface ReporteGenerativoPayload {
   urlDescargaExcel: string;
   urlDescargaPdf: string;
   titulo: string;
+  filasTruncadas?: boolean | null;
+}
+
+export interface ColumnaReporte {
+  clave: string;
+  etiqueta: string;
+  tipo: 'TEXTO' | 'NUMERO' | 'MONEDA_BS' | 'FECHA' | 'FECHA_HORA' | 'BOOLEANO' | string;
+}
+
+export interface EntidadReporte {
+  clave: string;
+  nombre: string;
+  origen: string;
+  columnas: ColumnaReporte[];
+  filtrosEstado: string[];
+  filtroFecha: boolean;
+}
+
+export interface ReporteManualInput {
+  entidad: string;
+  columnas: string[];
+  fechaInicio?: string | null;
+  fechaFin?: string | null;
+  estado?: string | null;
 }
 
 export interface AgenteInteraccionResponse {
@@ -22,6 +46,56 @@ export interface AgenteInteraccionResponse {
   accionCrudEjecutada?: string | null;
   notificacionN8nEnviada: boolean;
   reporteGenerado?: ReporteGenerativoPayload | null;
+}
+
+const LISTAR_ENTIDADES_REPORTE_QUERY = `
+  query ListarEntidadesReporte {
+    listarEntidadesReporte {
+      clave
+      nombre
+      origen
+      filtrosEstado
+      filtroFecha
+      columnas {
+        clave
+        etiqueta
+        tipo
+      }
+    }
+  }
+`;
+
+const GENERAR_REPORTE_MANUAL_MUTATION = `
+  mutation GenerarReporteManual($input: ReporteManualInput!) {
+    generarReporteManual(input: $input) {
+      reporteId
+      titulo
+      tipoGraficoSugerido
+      consultaSqlEjecutada
+      columnas
+      filasJson
+      filasTruncadas
+      urlDescargaPdf
+      urlDescargaExcel
+    }
+  }
+`;
+
+export async function fetchEntidadesReporte(): Promise<EntidadReporte[]> {
+  const result = await ms1GraphqlClient<{ listarEntidadesReporte: EntidadReporte[] }>(
+    LISTAR_ENTIDADES_REPORTE_QUERY
+  );
+  return result.listarEntidadesReporte;
+}
+
+export async function generarReporteManual(
+  input: ReporteManualInput
+): Promise<ReporteGenerativoPayload> {
+  const result = await ms1GraphqlClient<{ generarReporteManual: ReporteGenerativoPayload }>(
+    GENERAR_REPORTE_MANUAL_MUTATION,
+    { input }
+  );
+  return result.generarReporteManual;
 }
 
 const EJECUTAR_AGENTE_ERP_MUTATION = `
@@ -43,6 +117,7 @@ const EJECUTAR_AGENTE_ERP_MUTATION = `
         urlDescargaExcel
         urlDescargaPdf
         titulo
+        filasTruncadas
       }
     }
   }

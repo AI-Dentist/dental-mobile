@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -9,22 +9,92 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
+import * as SpeechRecognition from 'expo-speech-recognition';
 import { ejecutarAgenteErp, ReporteGenerativoPayload } from '../api/adminApi';
 import { authManager } from '../auth/AuthManager';
 import { config } from '../config/env';
-import { downloadAndShareReport } from '../native/resources';
+import {
+  downloadAndShareReport,
+  requestSpeechRecognitionPermissions,
+  scheduleLocalNotification,
+} from '../native/resources';
+import { ManualReportBuilder } from './ManualReportBuilder';
 
-interface ReportesScreenProps {
-  onStartVoiceRecording?: () => void;
-}
+export const ReportesScreen: React.FC = () => {
+  const [activeMode, setActiveMode] = useState<'ia' | 'manual'>('ia');
 
-export const ReportesScreen: React.FC<ReportesScreenProps> = ({ onStartVoiceRecording }) => {
+  // IA Mode State
   const [instruccion, setInstruccion] = useState('');
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [respuestaNatural, setRespuestaNatural] = useState<string | null>(null);
   const [reporte, setReporte] = useState<ReporteGenerativoPayload | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+
+  // Auto-submit after voice transcription (S4 / T3)
+  useEffect(() => {
+    let resultSub: any = null;
+    let endSub: any = null;
+
+    try {
+      const module = SpeechRecognition.ExpoSpeechRecognitionModule;
+      if (module?.addListener) {
+        resultSub = module.addListener('result', (event: any) => {
+          const transcript = event?.results?.[0]?.transcript || '';
+          if (transcript) {
+            setInstruccion(transcript);
+            if (event.isFinal) {
+              // Auto-submit automatically after speech transcription completes
+              handleSubmit(transcript);
+            }
+          }
+        });
+
+        endSub = module.addListener('end', () => {
+          setIsRecording(false);
+        });
+      }
+    } catch {
+      // Mocked or non-supported environment
+    }
+
+    return () => {
+      if (resultSub?.remove) resultSub.remove();
+      if (endSub?.remove) endSub.remove();
+    };
+  }, []);
+
+  const handleToggleVoiceRecording = async () => {
+    if (isRecording) {
+      try {
+        SpeechRecognition.ExpoSpeechRecognitionModule.stop();
+      } catch {
+        // Safe catch
+      }
+      setIsRecording(false);
+      return;
+    }
+
+    const hasPermission = await requestSpeechRecognitionPermissions();
+    if (!hasPermission) {
+      Alert.alert('Permiso requerido', 'Se requiere acceso al micrófono para el reconocimiento de voz');
+      return;
+    }
+
+    try {
+      setIsRecording(true);
+      setError(null);
+      SpeechRecognition.ExpoSpeechRecognitionModule.start({
+        lang: 'es-BO',
+        interimResults: true,
+        maxAlternatives: 1,
+      });
+    } catch (err: any) {
+      setIsRecording(false);
+      setError(err.message || 'Error al iniciar reconocimiento de voz');
+    }
+  };
 
   const handleSubmit = async (overridePrompt?: string) => {
     const textToRun = overridePrompt ?? instruccion;
@@ -53,7 +123,13 @@ export const ReportesScreen: React.FC<ReportesScreenProps> = ({ onStartVoiceReco
       const filename = `reporte_${reporte.reporteId.slice(0, 8)}.${format}`;
       const token = authManager.getState().accessToken;
       const res = await downloadAndShareReport(exportUrl, filename, token);
-      if (!res.success) {
+      if (res.success) {
+        await scheduleLocalNotification(
+          'Reporte Listo',
+          `El reporte "${reporte.titulo}" en formato ${format.toUpperCase()} se descargó correctamente.`,
+          1
+        );
+      } else {
         Alert.alert('Error de descarga', res.error || 'No se pudo descargar el archivo');
       }
     } finally {
@@ -64,92 +140,125 @@ export const ReportesScreen: React.FC<ReportesScreenProps> = ({ onStartVoiceReco
   return (
     <ScrollView style={styles.container} testID="reportes-screen">
       <View style={styles.header}>
-        <Text style={styles.title}>Reportes e IA Generativa</Text>
+        <Text style={styles.title}>Centro de Reportes</Text>
         <Text style={styles.subtitle}>
-          Agente Inteligente ERP vía MS1 GraphQL (`ejecutarAgenteErp`)
+          Consultas Inteligentes con IA y Constructor Manual (S1, S2, S6)
         </Text>
       </View>
 
-      {/* Manual Table Builder disabled entry per S6 */}
-      <View style={styles.disabledBanner} testID="manual-builder-disabled">
-        <Text style={styles.disabledBannerTitle}>Constructor Manual de Tablas</Text>
-        <Text style={styles.disabledBannerText}>
-          [Pendiente de Backend] — Estará disponible en fase posterior.
-        </Text>
+      {/* Mode Selector Tabs */}
+      <View style={styles.modeTabsRow}>
+        <TouchableOpacity
+          style={[styles.modeTab, activeMode === 'ia' && styles.modeTabActive]}
+          onPress={() => setActiveMode('ia')}
+          testID="mode-tab-ia"
+        >
+          <Text style={[styles.modeTabText, activeMode === 'ia' && styles.modeTabTextActive]}>
+            🤖 Agente IA & Voz
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.modeTab, activeMode === 'manual' && styles.modeTabActive]}
+          onPress={() => setActiveMode('manual')}
+          testID="mode-tab-manual"
+        >
+          <Text style={[styles.modeTabText, activeMode === 'manual' && styles.modeTabTextActive]}>
+            🛠️ Constructor Manual
+          </Text>
+        </TouchableOpacity>
       </View>
 
-      <View style={styles.promptCard}>
-        <TextInput
-          style={styles.input}
-          placeholder="Ej: ¿Cuáles fueron las ventas de implantes del último mes?"
-          placeholderTextColor="#9CA3AF"
-          value={instruccion}
-          onChangeText={setInstruccion}
-          multiline
-          testID="prompt-input"
-        />
+      {/* Mode 1: IA Generativa & Dictado por voz con auto-submit */}
+      {activeMode === 'ia' && (
+        <>
+          <View style={styles.promptCard}>
+            <TextInput
+              style={styles.input}
+              placeholder="Ej: ¿Cuáles fueron los ingresos del mes? o pulsa el micrófono"
+              placeholderTextColor="#9CA3AF"
+              value={instruccion}
+              onChangeText={setInstruccion}
+              multiline
+              testID="prompt-input"
+            />
 
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.micButton}
-            onPress={onStartVoiceRecording}
-            testID="voice-record-btn"
-          >
-            <Text style={styles.micButtonText}>🎙️ Dictar por Voz</Text>
-          </TouchableOpacity>
+            <View style={styles.actionRow}>
+              <TouchableOpacity
+                style={[styles.micButton, isRecording && styles.micButtonRecording]}
+                onPress={handleToggleVoiceRecording}
+                testID="voice-record-btn"
+              >
+                <Text style={styles.micButtonText}>
+                  {isRecording ? '🔴 Grabando... (Habla)' : '🎙️ Dictar por Voz'}
+                </Text>
+              </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.sendButton}
-            onPress={() => handleSubmit()}
-            disabled={loading}
-            testID="send-prompt-btn"
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.sendButtonText}>Consultar</Text>
-            )}
-          </TouchableOpacity>
-        </View>
+              <TouchableOpacity
+                style={styles.sendButton}
+                onPress={() => handleSubmit()}
+                disabled={loading}
+                testID="send-prompt-btn"
+              >
+                {loading ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.sendButtonText}>Consultar</Text>
+                )}
+              </TouchableOpacity>
+            </View>
 
-        {error ? <Text style={styles.errorText} testID="report-error">{error}</Text> : null}
-      </View>
+            {error ? <Text style={styles.errorText} testID="report-error">{error}</Text> : null}
+          </View>
 
-      {respuestaNatural ? (
-        <View style={styles.responseCard} testID="agent-response-box">
-          <Text style={styles.responseTitle}>Respuesta del Agente ERP</Text>
-          <Text style={styles.responseText}>{respuestaNatural}</Text>
+          {respuestaNatural ? (
+            <View style={styles.responseCard} testID="agent-response-box">
+              <Text style={styles.responseTitle}>Respuesta del Agente ERP</Text>
+              <Text style={styles.responseText}>{respuestaNatural}</Text>
 
-          {reporte ? (
-            <View style={styles.reportPreview} testID="report-preview-box">
-              <Text style={styles.reportTitle}>{reporte.titulo || 'Vista previa del reporte'}</Text>
-              <Text style={styles.reportMeta}>
-                Tipo sugerido: {reporte.tipoGraficoSugerido} • {reporte.columnas.length} columnas
-              </Text>
+              {reporte ? (
+                <View style={styles.reportPreview} testID="report-preview-box">
+                  <Text style={styles.reportTitle}>{reporte.titulo || 'Vista previa del reporte'}</Text>
+                  <Text style={styles.reportMeta}>
+                    Tipo sugerido: {reporte.tipoGraficoSugerido} • {reporte.columnas.length} columnas
+                  </Text>
 
-              <View style={styles.exportRow}>
-                <TouchableOpacity
-                  style={[styles.exportBtn, styles.pdfBtn]}
-                  onPress={() => handleDownload('pdf')}
-                  disabled={downloading}
-                  testID="export-pdf-btn"
-                >
-                  <Text style={styles.exportBtnText}>📄 Exportar PDF</Text>
-                </TouchableOpacity>
+                  {reporte.filasTruncadas && (
+                    <View style={styles.truncatedNotice}>
+                      <Text style={styles.truncatedNoticeText}>
+                        ⚠️ Reporte limitado a 500 filas máximas para optimizar rendimiento.
+                      </Text>
+                    </View>
+                  )}
 
-                <TouchableOpacity
-                  style={[styles.exportBtn, styles.excelBtn]}
-                  onPress={() => handleDownload('xlsx')}
-                  disabled={downloading}
-                  testID="export-xlsx-btn"
-                >
-                  <Text style={styles.exportBtnText}>📊 Exportar Excel</Text>
-                </TouchableOpacity>
-              </View>
+                  <View style={styles.exportRow}>
+                    <TouchableOpacity
+                      style={[styles.exportBtn, styles.pdfBtn]}
+                      onPress={() => handleDownload('pdf')}
+                      disabled={downloading}
+                      testID="export-pdf-btn"
+                    >
+                      <Text style={styles.exportBtnText}>📄 Exportar PDF</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.exportBtn, styles.excelBtn]}
+                      onPress={() => handleDownload('xlsx')}
+                      disabled={downloading}
+                      testID="export-xlsx-btn"
+                    >
+                      <Text style={styles.exportBtnText}>📊 Exportar Excel</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : null}
             </View>
           ) : null}
-        </View>
-      ) : null}
+        </>
+      )}
+
+      {/* Mode 2: Constructor Manual de Reportes (S1, S2, S4) */}
+      {activeMode === 'manual' && <ManualReportBuilder />}
     </ScrollView>
   );
 };
@@ -161,7 +270,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   header: {
-    marginBottom: 16,
+    marginBottom: 14,
   },
   title: {
     fontSize: 22,
@@ -173,23 +282,35 @@ const styles = StyleSheet.create({
     color: '#4B5563',
     marginTop: 2,
   },
-  disabledBanner: {
+  modeTabsRow: {
+    flexDirection: 'row',
     backgroundColor: '#E5E7EB',
-    borderColor: '#D1D5DB',
-    borderWidth: 1,
     borderRadius: 8,
-    padding: 10,
+    padding: 3,
     marginBottom: 16,
   },
-  disabledBannerTitle: {
-    fontSize: 12,
-    fontWeight: '700',
+  modeTab: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderRadius: 6,
+  },
+  modeTabActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  modeTabText: {
+    fontSize: 13,
+    fontWeight: '600',
     color: '#6B7280',
   },
-  disabledBannerText: {
-    fontSize: 11,
-    color: '#9CA3AF',
-    marginTop: 2,
+  modeTabTextActive: {
+    color: '#1E3A8A',
+    fontWeight: '700',
   },
   promptCard: {
     backgroundColor: '#FFFFFF',
@@ -225,10 +346,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
   },
+  micButtonRecording: {
+    backgroundColor: '#DC2626',
+  },
   micButtonText: {
     color: '#FFFFFF',
     fontWeight: '600',
-    fontSize: 14,
+    fontSize: 13,
   },
   sendButton: {
     flex: 1,
@@ -287,6 +411,18 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 2,
     marginBottom: 12,
+  },
+  truncatedNotice: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FCD34D',
+    borderWidth: 1,
+    borderRadius: 6,
+    padding: 8,
+    marginBottom: 10,
+  },
+  truncatedNoticeText: {
+    fontSize: 11,
+    color: '#92400E',
   },
   exportRow: {
     flexDirection: 'row',
