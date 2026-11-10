@@ -12,6 +12,7 @@ export interface ReporteGenerativoPayload {
   urlDescargaPdf: string;
   titulo: string;
   filasTruncadas?: boolean | null;
+  filas?: any[] | null;
 }
 
 export interface ColumnaReporte {

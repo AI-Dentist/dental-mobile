@@ -19,6 +19,66 @@ import { config } from '../config/env';
 import { authManager } from '../auth/AuthManager';
 import { downloadAndShareReport, scheduleLocalNotification } from '../native/resources';
 
+export interface ParsedRowsResult {
+  rows: any[];
+  parseError?: string | null;
+}
+
+export function extractReportRows(reporte: ReporteGenerativoPayload): ParsedRowsResult {
+  if (Array.isArray(reporte.filas)) {
+    return { rows: reporte.filas };
+  }
+  if (!reporte.filasJson || typeof reporte.filasJson !== 'string') {
+    return { rows: [] };
+  }
+  const trimmed = reporte.filasJson.trim();
+  if (!trimmed || trimmed === '[]') {
+    return { rows: [] };
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (Array.isArray(parsed)) {
+      return { rows: parsed };
+    }
+    return { rows: [], parseError: 'Formato de datos no compatible (se esperaba un array de filas)' };
+  } catch {
+    return { rows: [], parseError: 'Error al interpretar los datos del reporte (JSON inválido)' };
+  }
+}
+
+export function getReportCellValue(row: any, colLabel: string, colIndex: number): string {
+  if (row === null || row === undefined) {
+    return '-';
+  }
+  let rawVal: any = undefined;
+  if (Array.isArray(row)) {
+    rawVal = row[colIndex];
+  } else if (typeof row === 'object') {
+    if (colLabel in row) {
+      rawVal = row[colLabel];
+    } else {
+      const target = colLabel.toLowerCase().trim();
+      for (const [k, v] of Object.entries(row)) {
+        if (k.toLowerCase().trim() === target) {
+          rawVal = v;
+          break;
+        }
+      }
+    }
+  }
+
+  if (rawVal === undefined || rawVal === null || rawVal === '') {
+    return '-';
+  }
+  if (typeof rawVal === 'boolean') {
+    return rawVal ? 'Sí' : 'No';
+  }
+  if (typeof rawVal === 'object') {
+    return JSON.stringify(rawVal);
+  }
+  return String(rawVal);
+}
+
 export const ManualReportBuilder: React.FC = () => {
   const [loadingEntidades, setLoadingEntidades] = useState(true);
   const [entidades, setEntidades] = useState<EntidadReporte[]>([]);
@@ -304,6 +364,69 @@ export const ManualReportBuilder: React.FC = () => {
                 </View>
               )}
 
+              {/* Table Rows Preview in Selected Column-Label Order */}
+              {(() => {
+                const { rows, parseError } = extractReportRows(reporteGenerado);
+                if (parseError) {
+                  return (
+                    <View style={styles.tableNoticeBox} testID="report-table-invalid">
+                      <Text style={styles.invalidNoticeText}>⚠️ {parseError}</Text>
+                    </View>
+                  );
+                }
+                if (rows.length === 0) {
+                  return (
+                    <View style={styles.tableNoticeBox} testID="report-table-empty">
+                      <Text style={styles.emptyNoticeText}>
+                        Sin registros disponibles para los filtros seleccionados.
+                      </Text>
+                    </View>
+                  );
+                }
+                return (
+                  <View style={styles.tableContainer} testID="manual-report-table-container">
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={true}
+                      style={styles.tableScroll}
+                      testID="manual-report-table-scroll"
+                    >
+                      <View>
+                        {/* Header Row */}
+                        <View style={styles.tableHeaderRow}>
+                          {reporteGenerado.columnas.map((col, idx) => (
+                            <View key={`th-${idx}`} style={styles.tableHeaderCell}>
+                              <Text style={styles.tableHeaderText} numberOfLines={1}>
+                                {col}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                        {/* Data Rows */}
+                        {rows.map((row, rowIdx) => (
+                          <View
+                            key={`row-${rowIdx}`}
+                            style={[
+                              styles.tableDataRow,
+                              rowIdx % 2 === 1 && styles.tableDataRowAlt,
+                            ]}
+                            testID={`report-row-${rowIdx}`}
+                          >
+                            {reporteGenerado.columnas.map((col, colIdx) => (
+                              <View key={`cell-${rowIdx}-${colIdx}`} style={styles.tableDataCell}>
+                                <Text style={styles.tableCellText} numberOfLines={2}>
+                                  {getReportCellValue(row, col, colIdx)}
+                                </Text>
+                              </View>
+                            ))}
+                          </View>
+                        ))}
+                      </View>
+                    </ScrollView>
+                  </View>
+                );
+              })()}
+
               <View style={styles.exportActionsRow}>
                 <TouchableOpacity
                   style={[styles.exportBtn, styles.pdfBtn]}
@@ -547,5 +670,73 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '600',
     fontSize: 12,
+  },
+  tableContainer: {
+    marginVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  tableScroll: {
+    flexGrow: 0,
+  },
+  tableHeaderRow: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderBottomWidth: 1,
+    borderBottomColor: '#CBD5E1',
+  },
+  tableHeaderCell: {
+    minWidth: 120,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRightWidth: 1,
+    borderRightColor: '#E2E8F0',
+  },
+  tableHeaderText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  tableDataRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  tableDataRowAlt: {
+    backgroundColor: '#F8FAFC',
+  },
+  tableDataCell: {
+    minWidth: 120,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRightWidth: 1,
+    borderRightColor: '#F1F5F9',
+    justifyContent: 'center',
+  },
+  tableCellText: {
+    fontSize: 12,
+    color: '#334155',
+  },
+  tableNoticeBox: {
+    padding: 14,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginVertical: 10,
+    alignItems: 'center',
+  },
+  emptyNoticeText: {
+    fontSize: 12,
+    color: '#64748B',
+    fontStyle: 'italic',
+  },
+  invalidNoticeText: {
+    fontSize: 12,
+    color: '#DC2626',
+    fontWeight: '600',
   },
 });
