@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import { authManager } from '../auth/AuthManager';
 
 /**
  * 1. Biometrics (expo-local-authentication)
@@ -141,6 +142,9 @@ export async function downloadAndShareReport(
     });
 
     if (downloadResult.status !== 200) {
+      if (downloadResult.status === 401) {
+        await authManager.triggerUnauthorized();
+      }
       return {
         success: false,
         error: `Error al descargar archivo (HTTP ${downloadResult.status})`,

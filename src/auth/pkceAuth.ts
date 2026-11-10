@@ -74,10 +74,12 @@ export async function handleCodeExchange(
 
 /**
  * Refreshes an expired access token using the stored refresh token.
+ * Defaults to getKeycloakDiscovery(config.keycloakIssuer) when discovery is omitted.
  */
 export async function refreshAccessToken(
-  discovery: DiscoveryDocument
+  discovery?: DiscoveryDocument | null
 ): Promise<TokenResponse | null> {
+  const activeDiscovery = discovery || getKeycloakDiscovery(config.keycloakIssuer);
   const stored = await getStoredTokens();
   if (!stored || !stored.refreshToken) {
     return null;
@@ -89,7 +91,7 @@ export async function refreshAccessToken(
         clientId: config.keycloakClientId,
         refreshToken: stored.refreshToken,
       },
-      discovery
+      activeDiscovery
     );
 
     await authManager.setSession({
@@ -107,15 +109,17 @@ export async function refreshAccessToken(
 
 /**
  * Performs end-session logout against Keycloak OIDC if endSessionEndpoint is available.
+ * Defaults to getKeycloakDiscovery(config.keycloakIssuer) when discovery is omitted.
  */
 export async function performOidcLogout(discovery?: DiscoveryDocument | null): Promise<void> {
+  const activeDiscovery = discovery || getKeycloakDiscovery(config.keycloakIssuer);
   const stored = await getStoredTokens();
   const idToken = stored?.idToken;
 
   await authManager.logout();
 
-  if (discovery?.endSessionEndpoint && idToken) {
-    const logoutUrl = `${discovery.endSessionEndpoint}?id_token_hint=${encodeURIComponent(
+  if (activeDiscovery?.endSessionEndpoint && idToken) {
+    const logoutUrl = `${activeDiscovery.endSessionEndpoint}?id_token_hint=${encodeURIComponent(
       idToken
     )}&post_logout_redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
     try {
@@ -125,3 +129,10 @@ export async function performOidcLogout(discovery?: DiscoveryDocument | null): P
     }
   }
 }
+
+// Wire refresh handler into AuthManager for automatic session lifecycle and 401 recovery
+authManager.setRefreshHandler(async () => {
+  const result = await refreshAccessToken();
+  return result !== null;
+});
+

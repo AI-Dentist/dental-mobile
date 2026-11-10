@@ -1,4 +1,4 @@
-import { extractRoles, parseJwtPayload, AppRole, computeAvailableViews, ActiveView } from './roles';
+import { extractRoles, parseJwtPayload, AppRole, computeAvailableViews, ActiveView, isTokenExpired } from './roles';
 import { getStoredTokens, saveTokens, clearStoredTokens, StoredTokens } from './tokenStorage';
 
 export interface AuthState {
@@ -12,6 +12,7 @@ export interface AuthState {
 }
 
 export type AuthListener = (state: AuthState) => void;
+export type RefreshTokenFn = () => Promise<boolean>;
 
 class AuthManager {
   private state: AuthState = {
@@ -26,6 +27,7 @@ class AuthManager {
 
   private listeners: Set<AuthListener> = new Set();
   private onUnauthorizedCallback: (() => void) | null = null;
+  private refreshFn: RefreshTokenFn | null = null;
 
   public getState(): AuthState {
     return { ...this.state };
@@ -43,6 +45,19 @@ class AuthManager {
     this.onUnauthorizedCallback = cb;
   }
 
+  public setRefreshHandler(fn: RefreshTokenFn) {
+    this.refreshFn = fn;
+  }
+
+  public async refreshToken(): Promise<boolean> {
+    if (!this.refreshFn) return false;
+    try {
+      return await this.refreshFn();
+    } catch {
+      return false;
+    }
+  }
+
   public async triggerUnauthorized(): Promise<void> {
     await this.logout();
     if (this.onUnauthorizedCallback) {
@@ -53,17 +68,22 @@ class AuthManager {
   public async initialize(): Promise<AuthState> {
     const tokens = await getStoredTokens();
     if (!tokens || !tokens.accessToken) {
-      this.setState({
-        isAuthenticated: false,
-        accessToken: null,
-        username: null,
-        roles: [],
-        activeView: null,
-        canSwitchView: false,
-        allowedViews: [],
-      });
+      await this.logout();
       return this.getState();
     }
+
+    if (isTokenExpired(tokens.accessToken)) {
+      if (tokens.refreshToken && this.refreshFn) {
+        const refreshed = await this.refreshFn();
+        if (refreshed) {
+          return this.getState();
+        }
+      }
+      // Expired token that cannot be refreshed -> clean logout
+      await this.logout();
+      return this.getState();
+    }
+
     return this.applyToken(tokens.accessToken, tokens.refreshToken, tokens.idToken);
   }
 

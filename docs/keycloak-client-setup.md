@@ -43,3 +43,11 @@ docker run -p 8080:8080 -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin
 4. Set Valid Redirect URIs: `dentalmobile://*`.
 5. Create Roles: `ADMIN`, `PACIENTE`.
 6. Assign roles to test users.
+
+## 5. Mobile Session Lifecycle & Security Guard
+- **Automatic Token Expiration Handling**: `AuthManager.initialize()` decodes `exp` from stored access tokens. Expired tokens are never restored unchecked; the app attempts renewal via `refreshAccessToken()` with Keycloak discovery. If refresh fails or is absent, stored tokens are purged and the session is cleared.
+- **API 401 Recovery**: When a REST/GraphQL request receives a 401, `apiFetch` attempts automatic token renewal via `refreshAccessToken()`, retrying the request once with the new Bearer token before falling back to unauthorized logout.
+- **Export 401 Parity**: File downloads at `/api/v1/reports/export/...` trigger `authManager.triggerUnauthorized()` when an HTTP 401 is encountered, maintaining full parity with API client auth guarding.
+- **Unsupported-Role Deny Screen**: Users authenticating with tokens carrying non-supported roles (such as `CAJERO` or `RECEPCIONISTA` alone) have `allowedViews = []`. The app intercepts this state and renders `AccessDeniedScreen` with a logout button, strictly preventing unauthorized access to Administrator tabs.
+- **OIDC End-Session Logout**: App logout passes Keycloak discovery to `performOidcLogout(discovery)`, calling Keycloak's `endSessionEndpoint` with `id_token_hint` to terminate the SSO session.
+

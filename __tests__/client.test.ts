@@ -113,4 +113,45 @@ describe('S1, S2, S3 API Client & Auth Guard', () => {
 
     await expect(ms1GraphqlClient('{ test }')).rejects.toThrow('Acceso denegado en MS1 GraphQL (FORBIDDEN)');
   });
+
+  it('attempts token refresh on 401 and retries request with new token', async () => {
+    const oldJwt = 'old_jwt_token';
+    const newJwt = 'refreshed_jwt_token';
+    await authManager.setSession({ accessToken: oldJwt });
+
+    // Mock refresh handler to update session
+    authManager.setRefreshHandler(async () => {
+      await authManager.setSession({ accessToken: newJwt });
+      return true;
+    });
+
+    let calls = 0;
+    const capturedAuthHeaders: string[] = [];
+    global.fetch = jest.fn().mockImplementation((_url, init) => {
+      calls++;
+      capturedAuthHeaders.push(init.headers['Authorization']);
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: { get: () => 'application/json' },
+          json: async () => ({ error: 'Token expired' }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ success: true, retried: true }),
+      });
+    });
+
+    const res = await apiFetch('https://20-83-242-208.sslip.io/test-refresh');
+    expect(res).toEqual({ success: true, retried: true });
+    expect(calls).toBe(2);
+    expect(capturedAuthHeaders[0]).toBe(`Bearer ${oldJwt}`);
+    expect(capturedAuthHeaders[1]).toBe(`Bearer ${newJwt}`);
+    expect(authManager.getState().isAuthenticated).toBe(true);
+  });
 });

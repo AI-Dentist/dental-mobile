@@ -12,10 +12,20 @@ export interface DecodedTokenPayload {
   preferred_username?: string;
   name?: string;
   email?: string;
+  exp?: number;
   realm_access?: {
     roles?: string[];
   };
   resource_access?: Record<string, { roles?: string[] }>;
+}
+
+export function isTokenExpired(token: string, bufferSeconds = 10): boolean {
+  const payload = parseJwtPayload(token);
+  if (!payload || typeof payload.exp !== 'number') {
+    return false;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  return payload.exp <= now + bufferSeconds;
 }
 
 export function parseJwtPayload(token: string): DecodedTokenPayload | null {

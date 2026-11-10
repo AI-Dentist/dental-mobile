@@ -40,10 +40,24 @@ export async function apiFetch<T = any>(
     }
   }
 
-  const response = await fetch(url, {
+  let response = await fetch(url, {
     ...rest,
     headers: requestHeaders,
   });
+
+  if (response.status === 401 && authenticated) {
+    const refreshed = await authManager.refreshToken();
+    if (refreshed) {
+      const newToken = authManager.getState().accessToken;
+      if (newToken) {
+        requestHeaders['Authorization'] = `Bearer ${newToken}`;
+        response = await fetch(url, {
+          ...rest,
+          headers: requestHeaders,
+        });
+      }
+    }
+  }
 
   if (response.status === 401) {
     await authManager.triggerUnauthorized();

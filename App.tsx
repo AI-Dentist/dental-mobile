@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, StatusBar } from 'react-native';
 import { authManager, AuthState } from './src/auth/AuthManager';
-import { performOidcLogout } from './src/auth/pkceAuth';
+import { performOidcLogout, getKeycloakDiscovery } from './src/auth/pkceAuth';
+import { config } from './src/config/env';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { KpisScreen } from './src/screens/KpisScreen';
 import { ReportesScreen } from './src/screens/ReportesScreen';
 import { CitasScreen } from './src/screens/CitasScreen';
 import { NativeToolsScreen } from './src/screens/NativeToolsScreen';
 import { PatientPendingScreen } from './src/screens/PatientPendingScreen';
+import { AccessDeniedScreen } from './src/screens/AccessDeniedScreen';
 
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>(authManager.getState());
@@ -21,8 +23,20 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
+  const discovery = getKeycloakDiscovery(config.keycloakIssuer);
+
   if (!authState.isAuthenticated) {
     return <LoginScreen />;
+  }
+
+  // Deny screen if user has no allowed views (e.g. CAJERO alone has allowedViews: [])
+  if (authState.allowedViews.length === 0 || !authState.activeView) {
+    return (
+      <AccessDeniedScreen
+        roles={authState.roles}
+        username={authState.username}
+      />
+    );
   }
 
   // Active View derived strictly from token roles (S4)
@@ -62,7 +76,7 @@ export default function App() {
 
           <TouchableOpacity
             style={styles.logoutButton}
-            onPress={() => performOidcLogout()}
+            onPress={() => performOidcLogout(discovery)}
             testID="logout-btn"
           >
             <Text style={styles.logoutText}>Salir</Text>
