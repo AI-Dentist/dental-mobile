@@ -17,7 +17,11 @@ import {
 } from '../api/adminApi';
 import { config } from '../config/env';
 import { authManager } from '../auth/AuthManager';
-import { downloadAndShareReport, scheduleLocalNotification } from '../native/resources';
+import {
+  authenticateWithBiometrics,
+  downloadAndShareReport,
+  scheduleLocalNotification,
+} from '../native/resources';
 
 export interface ParsedRowsResult {
   rows: any[];
@@ -171,6 +175,16 @@ export const ManualReportBuilder: React.FC = () => {
 
   const handleDownloadAndShare = async (format: 'pdf' | 'xlsx') => {
     if (!reporteGenerado) return;
+
+    // Biometric confirmation for sensitive export/share action (S5, S6)
+    const bioResult = await authenticateWithBiometrics(
+      `Confirme su identidad biométrica para exportar y compartir el reporte manual en formato ${format.toUpperCase()}`
+    );
+    if (!bioResult.success) {
+      Alert.alert('Acción cancelada', bioResult.error || 'Confirmación biométrica requerida para exportar');
+      return;
+    }
+
     setDownloading(true);
     try {
       const exportUrl = config.endpoints.reportExport(reporteGenerado.reporteId, format);

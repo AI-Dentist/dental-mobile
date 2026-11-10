@@ -14,6 +14,7 @@ import { ejecutarAgenteErp, ReporteGenerativoPayload } from '../api/adminApi';
 import { authManager } from '../auth/AuthManager';
 import { config } from '../config/env';
 import {
+  authenticateWithBiometrics,
   downloadAndShareReport,
   requestSpeechRecognitionPermissions,
   scheduleLocalNotification,
@@ -117,6 +118,16 @@ export const ReportesScreen: React.FC = () => {
 
   const handleDownload = async (format: 'pdf' | 'xlsx') => {
     if (!reporte) return;
+
+    // Biometric confirmation for sensitive export/share action (S5, S6)
+    const bioResult = await authenticateWithBiometrics(
+      `Confirme su identidad biométrica para exportar y compartir el reporte en formato ${format.toUpperCase()}`
+    );
+    if (!bioResult.success) {
+      Alert.alert('Acción cancelada', bioResult.error || 'Confirmación biométrica requerida para exportar');
+      return;
+    }
+
     setDownloading(true);
     try {
       const exportUrl = config.endpoints.reportExport(reporte.reporteId, format);
