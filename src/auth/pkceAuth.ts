@@ -1,0 +1,127 @@
+import {
+  makeRedirectUri,
+  useAutoDiscovery,
+  useAuthRequest,
+  exchangeCodeAsync,
+  refreshAsync,
+  DiscoveryDocument,
+  TokenResponse,
+} from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
+import { config } from '../config/env';
+import { authManager } from './AuthManager';
+import { getStoredTokens, saveTokens } from './tokenStorage';
+
+// Ensure browser session finishes properly
+WebBrowser.maybeCompleteAuthSession();
+
+// Safe redirect URI resolution (falls back to custom scheme if expo-constants manifest is absent in test runners)
+export function getAppRedirectUri(): string {
+  try {
+    return makeRedirectUri({
+      scheme: 'dentalmobile',
+      path: 'auth',
+    });
+  } catch {
+    return 'dentalmobile://auth';
+  }
+}
+
+export const REDIRECT_URI = getAppRedirectUri();
+
+/**
+ * Builds the standard Keycloak Discovery endpoints fallback when discovery fails or offline.
+ */
+export function getKeycloakDiscovery(issuerUrl: string): DiscoveryDocument {
+  const normalizedIssuer = issuerUrl.replace(/\/+$/, '');
+  return {
+    authorizationEndpoint: `${normalizedIssuer}/protocol/openid-connect/auth`,
+    tokenEndpoint: `${normalizedIssuer}/protocol/openid-connect/token`,
+    revocationEndpoint: `${normalizedIssuer}/protocol/openid-connect/revoke`,
+    endSessionEndpoint: `${normalizedIssuer}/protocol/openid-connect/logout`,
+    userInfoEndpoint: `${normalizedIssuer}/protocol/openid-connect/userinfo`,
+  };
+}
+
+/**
+ * Exchanges authorization code and PKCE code_verifier for access, refresh, and id tokens.
+ */
+export async function handleCodeExchange(
+  code: string,
+  codeVerifier: string,
+  discovery: DiscoveryDocument
+): Promise<TokenResponse> {
+  const tokenResult = await exchangeCodeAsync(
+    {
+      clientId: config.keycloakClientId,
+      code,
+      redirectUri: REDIRECT_URI,
+      extraParams: {
+        code_verifier: codeVerifier,
+      },
+    },
+    discovery
+  );
+
+  await authManager.setSession({
+    accessToken: tokenResult.accessToken,
+    refreshToken: tokenResult.refreshToken,
+    idToken: tokenResult.idToken,
+  });
+
+  return tokenResult;
+}
+
+/**
+ * Refreshes an expired access token using the stored refresh token.
+ */
+export async function refreshAccessToken(
+  discovery: DiscoveryDocument
+): Promise<TokenResponse | null> {
+  const stored = await getStoredTokens();
+  if (!stored || !stored.refreshToken) {
+    return null;
+  }
+
+  try {
+    const refreshed = await refreshAsync(
+      {
+        clientId: config.keycloakClientId,
+        refreshToken: stored.refreshToken,
+      },
+      discovery
+    );
+
+    await authManager.setSession({
+      accessToken: refreshed.accessToken,
+      refreshToken: refreshed.refreshToken || stored.refreshToken,
+      idToken: refreshed.idToken || stored.idToken,
+    });
+
+    return refreshed;
+  } catch (err) {
+    await authManager.logout();
+    return null;
+  }
+}
+
+/**
+ * Performs end-session logout against Keycloak OIDC if endSessionEndpoint is available.
+ */
+export async function performOidcLogout(discovery?: DiscoveryDocument | null): Promise<void> {
+  const stored = await getStoredTokens();
+  const idToken = stored?.idToken;
+
+  await authManager.logout();
+
+  if (discovery?.endSessionEndpoint && idToken) {
+    const logoutUrl = `${discovery.endSessionEndpoint}?id_token_hint=${encodeURIComponent(
+      idToken
+    )}&post_logout_redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
+    try {
+      await WebBrowser.openAuthSessionAsync(logoutUrl, REDIRECT_URI);
+    } catch {
+      // In case browser dismisses or Keycloak is unreachable
+    }
+  }
+}

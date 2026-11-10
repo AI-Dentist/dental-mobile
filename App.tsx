@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, StatusBar } from 'react-native';
 import { authManager, AuthState } from './src/auth/AuthManager';
+import { performOidcLogout } from './src/auth/pkceAuth';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { KpisScreen } from './src/screens/KpisScreen';
 import { ReportesScreen } from './src/screens/ReportesScreen';
@@ -61,7 +62,7 @@ export default function App() {
 
           <TouchableOpacity
             style={styles.logoutButton}
-            onPress={() => authManager.logout()}
+            onPress={() => performOidcLogout()}
             testID="logout-btn"
           >
             <Text style={styles.logoutText}>Salir</Text>
