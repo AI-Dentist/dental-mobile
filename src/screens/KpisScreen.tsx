@@ -1,6 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
-import { fetchKpisFinancieros, fetchKpisAgendaStock, KpisFinancieros, KpisAgendaStockData } from '../kpis/kpisApi';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  ActivityIndicator,
+  TouchableOpacity,
+  TextInput,
+} from 'react-native';
+import {
+  fetchKpisFinancieros,
+  fetchKpisAgendaStock,
+  KpisFinancieros,
+  KpisAgendaStockData,
+} from '../kpis/kpisApi';
+import { getDefaultKpiPeriod, validateKpiPeriod } from '../kpis/kpisPeriod';
+import { KpiDrilldownModal } from '../components/KpiDrilldownModal';
 
 export const KpisScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -9,22 +24,29 @@ export const KpisScreen: React.FC = () => {
   const [kpisFinancieros, setKpisFinancieros] = useState<KpisFinancieros | null>(null);
   const [kpisAgendaStock, setKpisAgendaStock] = useState<KpisAgendaStockData | null>(null);
 
-  // Period defaults: current month
-  const today = new Date();
-  const yyyy = today.getFullYear();
-  const mm = String(today.getMonth() + 1).padStart(2, '0');
-  const desde = `${yyyy}-${mm}-01`;
-  const hasta = `${yyyy}-${mm}-${String(new Date(yyyy, today.getMonth() + 1, 0).getDate()).padStart(2, '0')}`;
-  const fechaInicioIso = `${desde}T00:00:00`;
-  const fechaFinIso = `${hasta}T23:59:59`;
+  // Editable Period state (S4)
+  const defaultPeriod = getDefaultKpiPeriod();
+  const [desdeInput, setDesdeInput] = useState(defaultPeriod.desde);
+  const [hastaInput, setHastaInput] = useState(defaultPeriod.hasta);
+  const [activePeriod, setActivePeriod] = useState(defaultPeriod);
+  const [periodError, setPeriodError] = useState<string | null>(null);
 
-  const loadData = async () => {
+  // Selected KPI for drilldown modal
+  const [selectedKpi, setSelectedKpi] = useState<number | null>(null);
+
+  const loadData = async (desde = activePeriod.desde, hasta = activePeriod.hasta) => {
+    const val = validateKpiPeriod(desde, hasta);
+    if (!val.valid) {
+      setPeriodError(val.error || 'Período inválido');
+      return;
+    }
+
     setLoading(true);
     setErrorFinancieros(null);
     setErrorAgendaStock(null);
 
     await Promise.allSettled([
-      fetchKpisFinancieros(fechaInicioIso, fechaFinIso)
+      fetchKpisFinancieros(val.fechaInicioIso!, val.fechaFinIso!)
         .then((res) => setKpisFinancieros(res))
         .catch((err) => setErrorFinancieros(err.message || 'Error al cargar KPIs financieros')),
       fetchKpisAgendaStock(desde, hasta)
@@ -36,14 +58,67 @@ export const KpisScreen: React.FC = () => {
   };
 
   useEffect(() => {
-    loadData();
+    loadData(activePeriod.desde, activePeriod.hasta);
   }, []);
+
+  const handleFilterPeriod = () => {
+    const val = validateKpiPeriod(desdeInput, hastaInput);
+    if (!val.valid) {
+      setPeriodError(val.error || 'Período inválido');
+      return;
+    }
+    setPeriodError(null);
+    const newPeriod = { desde: desdeInput.trim(), hasta: hastaInput.trim() };
+    setActivePeriod(newPeriod);
+    loadData(newPeriod.desde, newPeriod.hasta);
+  };
 
   return (
     <ScrollView style={styles.container} testID="kpis-screen">
       <View style={styles.header}>
         <Text style={styles.title}>Panel de KPIs Ejecutivos</Text>
-        <Text style={styles.periodText}>Período: {desde} al {hasta}</Text>
+        <Text style={styles.periodText}>
+          Período activo: {activePeriod.desde} al {activePeriod.hasta}
+        </Text>
+      </View>
+
+      {/* Editable Period Filter (S4 - America/La_Paz, max 366 days) */}
+      <View style={styles.periodFilterCard}>
+        <Text style={styles.filterTitle}>Filtrar Período (S4)</Text>
+        <View style={styles.periodInputsRow}>
+          <View style={styles.dateCol}>
+            <Text style={styles.dateLabel}>Desde (YYYY-MM-DD):</Text>
+            <TextInput
+              style={styles.dateInput}
+              value={desdeInput}
+              onChangeText={setDesdeInput}
+              placeholder="2026-11-01"
+              testID="kpi-desde-input"
+            />
+          </View>
+          <View style={styles.dateCol}>
+            <Text style={styles.dateLabel}>Hasta (YYYY-MM-DD):</Text>
+            <TextInput
+              style={styles.dateInput}
+              value={hastaInput}
+              onChangeText={setHastaInput}
+              placeholder="2026-11-30"
+              testID="kpi-hasta-input"
+            />
+          </View>
+          <TouchableOpacity
+            style={styles.filterBtn}
+            onPress={handleFilterPeriod}
+            testID="kpi-filter-btn"
+          >
+            <Text style={styles.filterBtnText}>Filtrar</Text>
+          </TouchableOpacity>
+        </View>
+        {periodError ? (
+          <Text style={styles.periodErrorText} testID="kpi-period-error">
+            ⚠️ {periodError}
+          </Text>
+        ) : null}
       </View>
 
       {/* S2 Note: QR Caveat */}
@@ -63,14 +138,21 @@ export const KpisScreen: React.FC = () => {
       ) : (
         <View style={styles.grid}>
           {/* KPI 1: Ingresos del período */}
-          <View style={styles.card} testID="kpi-1-ingresos">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(1)}
+            activeOpacity={0.7}
+            testID="kpi-1-ingresos"
+          >
             <Text style={styles.cardIndex}>KPI 1 • MS1 GraphQL</Text>
             <Text style={styles.cardTitle}>Ingresos del período</Text>
             {errorFinancieros ? (
               <Text style={styles.cardError}>No disponible: {errorFinancieros}</Text>
             ) : kpisFinancieros ? (
               <>
-                <Text style={styles.cardValue}>Bs. {Number(kpisFinancieros.ingresos.totalBs).toFixed(2)}</Text>
+                <Text style={styles.cardValue}>
+                  Bs. {Number(kpisFinancieros.ingresos.totalBs).toFixed(2)}
+                </Text>
                 <Text style={styles.cardMeta}>
                   {kpisFinancieros.ingresos.cantidadMovimientos} movimientos registrados
                 </Text>
@@ -79,10 +161,16 @@ export const KpisScreen: React.FC = () => {
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 2: Morosidad */}
-          <View style={styles.card} testID="kpi-2-morosidad">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(2)}
+            activeOpacity={0.7}
+            testID="kpi-2-morosidad"
+          >
             <Text style={styles.cardIndex}>KPI 2 • MS1 GraphQL</Text>
             <Text style={styles.cardTitle}>Morosidad: cuotas vencidas</Text>
             {errorFinancieros ? (
@@ -98,17 +186,25 @@ export const KpisScreen: React.FC = () => {
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 3: Pacientes más frecuentes */}
-          <View style={styles.card} testID="kpi-3-pacientes">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(3)}
+            activeOpacity={0.7}
+            testID="kpi-3-pacientes"
+          >
             <Text style={styles.cardIndex}>KPI 3 • MS3 REST</Text>
             <Text style={styles.cardTitle}>Pacientes más frecuentes</Text>
             {errorAgendaStock ? (
               <Text style={styles.cardError}>No disponible: {errorAgendaStock}</Text>
             ) : kpisAgendaStock ? (
               <>
-                <Text style={styles.cardValue}>{kpisAgendaStock.pacientesFrecuentes.length} pacientes</Text>
+                <Text style={styles.cardValue}>
+                  {kpisAgendaStock.pacientesFrecuentes.length} pacientes
+                </Text>
                 <Text style={styles.cardMeta}>
                   {kpisAgendaStock.pacientesFrecuentes[0]
                     ? `Top: Paciente ${kpisAgendaStock.pacientesFrecuentes[0].pacienteId.slice(0, 8)}... (${kpisAgendaStock.pacientesFrecuentes[0].totalCitas} citas)`
@@ -116,10 +212,16 @@ export const KpisScreen: React.FC = () => {
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 4: Servicios más solicitados */}
-          <View style={styles.card} testID="kpi-4-servicios">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(4)}
+            activeOpacity={0.7}
+            testID="kpi-4-servicios"
+          >
             <Text style={styles.cardIndex}>KPI 4 • MS1 GraphQL</Text>
             <Text style={styles.cardTitle}>Servicios más solicitados</Text>
             {errorFinancieros ? (
@@ -136,27 +238,42 @@ export const KpisScreen: React.FC = () => {
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 5: Tasa de inasistencia */}
-          <View style={styles.card} testID="kpi-5-inasistencia">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(5)}
+            activeOpacity={0.7}
+            testID="kpi-5-inasistencia"
+          >
             <Text style={styles.cardIndex}>KPI 5 • MS3 REST</Text>
             <Text style={styles.cardTitle}>Tasa de inasistencia</Text>
             {errorAgendaStock ? (
               <Text style={styles.cardError}>No disponible</Text>
             ) : kpisAgendaStock ? (
               <>
-                <Text style={styles.cardValue}>{kpisAgendaStock.inasistencia.porcentaje.toFixed(2)}%</Text>
+                <Text style={styles.cardValue}>
+                  {kpisAgendaStock.inasistencia.porcentaje.toFixed(2)}%
+                </Text>
                 <Text style={styles.cardMeta}>
-                  {kpisAgendaStock.inasistencia.noAsistio} ausencias de {kpisAgendaStock.inasistencia.citasEvaluadas} citas evaluadas
+                  {kpisAgendaStock.inasistencia.noAsistio} ausencias de{' '}
+                  {kpisAgendaStock.inasistencia.citasEvaluadas} citas evaluadas
                 </Text>
                 <Text style={styles.cardSubMeta}>Observado real en base de datos</Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 6: Horarios pico */}
-          <View style={styles.card} testID="kpi-6-horarios">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(6)}
+            activeOpacity={0.7}
+            testID="kpi-6-horarios"
+          >
             <Text style={styles.cardIndex}>KPI 6 • MS3 REST</Text>
             <Text style={styles.cardTitle}>Horarios pico</Text>
             {errorAgendaStock ? (
@@ -175,10 +292,16 @@ export const KpisScreen: React.FC = () => {
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 7: Insumos críticos */}
-          <View style={styles.card} testID="kpi-7-insumos">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(7)}
+            activeOpacity={0.7}
+            testID="kpi-7-insumos"
+          >
             <Text style={styles.cardIndex}>KPI 7 • MS3 REST</Text>
             <Text style={styles.cardTitle}>Insumos críticos</Text>
             {errorAgendaStock ? (
@@ -195,26 +318,41 @@ export const KpisScreen: React.FC = () => {
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 8: Flujo de caja neto */}
-          <View style={styles.card} testID="kpi-8-flujo">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(8)}
+            activeOpacity={0.7}
+            testID="kpi-8-flujo"
+          >
             <Text style={styles.cardIndex}>KPI 8 • MS1 GraphQL</Text>
             <Text style={styles.cardTitle}>Flujo de caja neto</Text>
             {errorFinancieros ? (
               <Text style={styles.cardError}>No disponible</Text>
             ) : kpisFinancieros ? (
               <>
-                <Text style={styles.cardValue}>Bs. {Number(kpisFinancieros.flujoCaja.saldoNetoBs).toFixed(2)}</Text>
+                <Text style={styles.cardValue}>
+                  Bs. {Number(kpisFinancieros.flujoCaja.saldoNetoBs).toFixed(2)}
+                </Text>
                 <Text style={styles.cardMeta}>
-                  Ingresos: Bs. {Number(kpisFinancieros.flujoCaja.totalIngresosBs).toFixed(2)} • Egresos: Bs. {Number(kpisFinancieros.flujoCaja.totalEgresosBs).toFixed(2)}
+                  Ingresos: Bs. {Number(kpisFinancieros.flujoCaja.totalIngresosBs).toFixed(2)} •
+                  Egresos: Bs. {Number(kpisFinancieros.flujoCaja.totalEgresosBs).toFixed(2)}
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 9: Cobranza por método */}
-          <View style={styles.card} testID="kpi-9-cobranza">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(9)}
+            activeOpacity={0.7}
+            testID="kpi-9-cobranza"
+          >
             <Text style={styles.cardIndex}>KPI 9 • MS1 GraphQL</Text>
             <Text style={styles.cardTitle}>Cobranza por método</Text>
             {errorFinancieros ? (
@@ -228,10 +366,16 @@ export const KpisScreen: React.FC = () => {
                 ))}
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
 
           {/* KPI 10: Productividad por odontólogo */}
-          <View style={styles.card} testID="kpi-10-productividad">
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => setSelectedKpi(10)}
+            activeOpacity={0.7}
+            testID="kpi-10-productividad"
+          >
             <Text style={styles.cardIndex}>KPI 10 • MS3 REST</Text>
             <Text style={styles.cardTitle}>Productividad por odontólogo</Text>
             {errorAgendaStock ? (
@@ -248,13 +392,28 @@ export const KpisScreen: React.FC = () => {
                 </Text>
               </>
             ) : null}
-          </View>
+            <Text style={styles.drilldownHint}>🔍 Toca para ver gráfico y tabla detallada</Text>
+          </TouchableOpacity>
         </View>
       )}
 
-      <TouchableOpacity style={styles.reloadBtn} onPress={loadData} testID="kpis-reload-btn">
+      <TouchableOpacity
+        style={styles.reloadBtn}
+        onPress={() => loadData(activePeriod.desde, activePeriod.hasta)}
+        testID="kpis-reload-btn"
+      >
         <Text style={styles.reloadBtnText}>Actualizar Datos</Text>
       </TouchableOpacity>
+
+      {/* Drilldown Modal with Chart and Backing Table */}
+      <KpiDrilldownModal
+        visible={selectedKpi !== null}
+        kpiIndex={selectedKpi}
+        onClose={() => setSelectedKpi(null)}
+        periodo={activePeriod}
+        kpisFinancieros={kpisFinancieros}
+        kpisAgendaStock={kpisAgendaStock}
+      />
     </ScrollView>
   );
 };
@@ -277,6 +436,62 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#4B5563',
     marginTop: 2,
+  },
+  periodFilterCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  filterTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#374151',
+    marginBottom: 8,
+  },
+  periodInputsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  dateCol: {
+    flex: 1,
+  },
+  dateLabel: {
+    fontSize: 10,
+    color: '#6B7280',
+    marginBottom: 3,
+  },
+  dateInput: {
+    backgroundColor: '#F9FAFB',
+    borderColor: '#D1D5DB',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    fontSize: 12,
+    color: '#111827',
+  },
+  filterBtn: {
+    backgroundColor: '#2563EB',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    height: 34,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  filterBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 12,
+  },
+  periodErrorText: {
+    color: '#DC2626',
+    fontSize: 11,
+    marginTop: 6,
   },
   qrCaveatBox: {
     backgroundColor: '#FEF3C7',
@@ -347,6 +562,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#6B7280',
     marginTop: 2,
+  },
+  drilldownHint: {
+    fontSize: 11,
+    color: '#2563EB',
+    marginTop: 8,
+    fontWeight: '500',
   },
   cardError: {
     fontSize: 12,
