@@ -80,7 +80,11 @@ class AuthManager {
   }
 
   public async initialize(): Promise<AuthState> {
+    const initializationEpoch = this.sessionEpoch;
     const tokens = await getStoredTokens();
+    if (this.sessionEpoch !== initializationEpoch) {
+      return this.getState();
+    }
     if (!tokens || !tokens.accessToken) {
       await this.logout();
       return this.getState();
@@ -89,7 +93,8 @@ class AuthManager {
     if (isTokenExpired(tokens.accessToken)) {
       if (tokens.refreshToken && this.refreshFn) {
         const refreshed = await this.refreshToken();
-        if (refreshed) {
+        // A newer login or logout owns the state, even if this refresh failed.
+        if (refreshed || this.sessionEpoch !== initializationEpoch) {
           return this.getState();
         }
       }

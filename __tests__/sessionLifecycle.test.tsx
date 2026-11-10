@@ -79,6 +79,42 @@ describe('T1b - Session Lifecycle, Expired Tokens, Role Deny Screen, and 401 Par
       expect(stored).toBeNull();
     });
 
+    it('preserves a newer OIDC login when initialization refresh becomes stale', async () => {
+      await tokenStorage.saveTokens({
+        accessToken: makeMockJwt(['ADMIN'], Math.floor(Date.now() / 1000) - 600),
+        refreshToken: 'expired_session_refresh',
+      });
+      let resolveRefresh!: (value: unknown) => void;
+      (AuthSession.refreshAsync as jest.Mock).mockImplementationOnce(
+        () => new Promise((resolve) => { resolveRefresh = resolve; })
+      );
+      const initialization = authManager.initialize();
+      await waitFor(() => expect(AuthSession.refreshAsync).toHaveBeenCalledTimes(1));
+
+      const newTokens = {
+        accessToken: makeMockJwt(['PACIENTE']),
+        refreshToken: 'new_patient_refresh',
+        idToken: 'new_patient_id',
+      };
+      (AuthSession.exchangeCodeAsync as jest.Mock).mockResolvedValueOnce({
+        ...newTokens, tokenType: 'Bearer',
+      });
+      await handleCodeExchange('new_code', 'pkce_verifier', mockDiscovery);
+      const newState = authManager.getState();
+      expect(newState.isAuthenticated).toBe(true);
+      expect(newState.activeView).toBe('PACIENTE');
+      expect(await tokenStorage.getStoredTokens()).toEqual(newTokens);
+
+      resolveRefresh({
+        accessToken: makeMockJwt(['ADMIN']),
+        refreshToken: 'stale_refresh',
+        tokenType: 'Bearer',
+      });
+      expect(await initialization).toEqual(newState);
+      expect(authManager.getState()).toEqual(newState);
+      expect(await tokenStorage.getStoredTokens()).toEqual(newTokens);
+    });
+
     it('refreshes expired token during initialize() when valid refresh token exists', async () => {
       const expiredToken = makeMockJwt(['ADMIN'], Math.floor(Date.now() / 1000) - 600);
       await tokenStorage.saveTokens({
