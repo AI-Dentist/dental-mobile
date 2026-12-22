@@ -1,5 +1,24 @@
 import { apiFetch, ms1GraphqlClient } from '../api/client';
 import { config } from '../config/env';
+import { normalizeCita } from '../patient/patientApi';
+
+export interface HallazgoRadiografia {
+  clase?: string;
+  label?: string;
+  confianza?: number;
+  confidence?: number;
+  [key: string]: any;
+}
+
+/**
+ * Sends a captured radiograph to MS2 (YOLO11 ONNX) through the gateway. ADMIN with a verified JWT is
+ * allowed to analyze without persisting any study (stateless inference).
+ */
+export async function analizarRadiografia(uri: string, mimeType = 'image/jpeg'): Promise<any> {
+  const form = new FormData();
+  form.append('archivo', { uri, name: 'radiografia.jpg', type: mimeType } as any);
+  return apiFetch(config.endpoints.ms2AnalizarImagen, { method: 'POST', body: form as any });
+}
 
 // Reportes e IA types
 export interface ReporteGenerativoPayload {
@@ -170,9 +189,11 @@ export interface CitasResponse {
 
 export async function fetchCitas(): Promise<{ citas: CitaItem[]; total: number; mlDisponible: boolean }> {
   const res = await apiFetch<CitasResponse>(config.endpoints.ms3Citas);
+  const raw = (res.data?.citas || res.citas || []) as any[];
+  const citas = raw.map((c) => normalizeCita(c) as unknown as CitaItem);
   return {
-    citas: res.data?.citas || res.citas || [],
-    total: res.data?.total || res.total || 0,
+    citas,
+    total: res.data?.total || res.total || citas.length,
     mlDisponible: res.data?.mlDisponible ?? false,
   };
 }

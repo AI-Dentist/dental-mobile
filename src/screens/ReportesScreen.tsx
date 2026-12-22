@@ -242,6 +242,52 @@ export const ReportesScreen: React.FC = () => {
                     </View>
                   )}
 
+                  {(() => {
+                    let parsedRows: any[] = [];
+                    if (Array.isArray((reporte as any).filas)) {
+                      parsedRows = (reporte as any).filas;
+                    } else if (typeof reporte.filasJson === 'string' && reporte.filasJson.trim()) {
+                      try {
+                        const decoded = JSON.parse(reporte.filasJson);
+                        if (Array.isArray(decoded)) parsedRows = decoded;
+                      } catch {
+                        parsedRows = [];
+                      }
+                    }
+                    if (parsedRows.length === 0 || reporte.columnas.length === 0) return null;
+                    const previewRows = parsedRows.slice(0, 10);
+                    return (
+                      <ScrollView horizontal style={{ marginVertical: 10 }} testID="ia-report-table">
+                        <View>
+                          <View style={{ flexDirection: 'row', backgroundColor: '#E5E7EB', paddingVertical: 6, paddingHorizontal: 4 }}>
+                            {reporte.columnas.map((col, idx) => (
+                              <Text key={idx} style={{ width: 110, fontSize: 11, fontWeight: '700', color: '#111827', paddingHorizontal: 4 }}>
+                                {col}
+                              </Text>
+                            ))}
+                          </View>
+                          {previewRows.map((row, rIdx) => (
+                            <View key={rIdx} style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#E5E7EB', paddingVertical: 5, paddingHorizontal: 4 }}>
+                              {reporte.columnas.map((col, cIdx) => {
+                                const val = Array.isArray(row) ? row[cIdx] : row?.[col];
+                                return (
+                                  <Text key={cIdx} style={{ width: 110, fontSize: 11, color: '#374151', paddingHorizontal: 4 }} numberOfLines={2}>
+                                    {val !== undefined && val !== null ? String(val) : '-'}
+                                  </Text>
+                                );
+                              })}
+                            </View>
+                          ))}
+                          {parsedRows.length > 10 ? (
+                            <Text style={{ fontSize: 11, color: '#6B7280', marginTop: 4 }}>
+                              Mostrando 10 de {parsedRows.length} filas. Exporta PDF o Excel para ver el detalle completo.
+                            </Text>
+                          ) : null}
+                        </View>
+                      </ScrollView>
+                    );
+                  })()}
+
                   <View style={styles.exportRow}>
                     <TouchableOpacity
                       style={[styles.exportBtn, styles.pdfBtn]}

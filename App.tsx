@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView, StatusBar, Platform } from 'react-native';
 import { authManager, AuthState } from './src/auth/AuthManager';
 import { performOidcLogout, getKeycloakDiscovery } from './src/auth/pkceAuth';
 import { config } from './src/config/env';
@@ -8,7 +8,8 @@ import { KpisScreen } from './src/screens/KpisScreen';
 import { ReportesScreen } from './src/screens/ReportesScreen';
 import { CitasScreen } from './src/screens/CitasScreen';
 import { NativeToolsScreen } from './src/screens/NativeToolsScreen';
-import { PatientPendingScreen } from './src/screens/PatientPendingScreen';
+import { PatientHome } from './src/patient/PatientHome';
+import { configureNotifications } from './src/native/resources';
 import { AccessDeniedScreen } from './src/screens/AccessDeniedScreen';
 
 export default function App() {
@@ -20,6 +21,10 @@ export default function App() {
       setAuthState(state);
     });
     authManager.initialize();
+    // Foreground handler, Android channel and POST_NOTIFICATIONS runtime permission (Android 13+).
+    Promise.resolve()
+      .then(() => configureNotifications())
+      .catch(() => undefined);
     return () => unsubscribe();
   }, []);
 
@@ -87,7 +92,7 @@ export default function App() {
       {/* Body content based on active view */}
       <View style={styles.body}>
         {isPatientView ? (
-          <PatientPendingScreen />
+          <PatientHome />
         ) : (
           <>
             {activeTab === 'kpis' && <KpisScreen />}
@@ -150,6 +155,8 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+    // RN's SafeAreaView only insets on iOS; pad the Android status bar / camera cutout manually.
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0,
   },
   topBar: {
     flexDirection: 'row',

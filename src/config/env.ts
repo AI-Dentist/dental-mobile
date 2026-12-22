@@ -6,6 +6,8 @@ export interface AppConfig {
     ms1Graphql: string;
     ms3Citas: string;
     ms3Kpis: string;
+    ms3Base: string;
+    ms2AnalizarImagen: string;
     reportExport: (reporteId: string, format: 'pdf' | 'xlsx') => string;
   };
 }
@@ -20,13 +22,15 @@ export const config: AppConfig = {
   apiGatewayUrl,
   keycloakIssuer:
     process.env.EXPO_PUBLIC_KEYCLOAK_ISSUER ||
-    'http://localhost:8080/realms/dental-erp',
+    'https://auth.35-237-1-132.sslip.io/realms/dental-erp',
   keycloakClientId:
     process.env.EXPO_PUBLIC_KEYCLOAK_CLIENT_ID || 'dental-mobile',
   endpoints: {
     ms1Graphql: `${apiGatewayUrl}/api/erp/graphql`,
     ms3Citas: `${apiGatewayUrl}/api/agendamiento/citas`,
     ms3Kpis: `${apiGatewayUrl}/api/agendamiento/kpis`,
+    ms3Base: `${apiGatewayUrl}/api/agendamiento`,
+    ms2AnalizarImagen: `${apiGatewayUrl}/api/expediente/estudios/analizar-imagen`,
     reportExport: (reporteId: string, format: 'pdf' | 'xlsx') =>
       `${apiGatewayUrl}/api/v1/reports/export/${encodeURIComponent(reporteId)}/${format}`,
   },

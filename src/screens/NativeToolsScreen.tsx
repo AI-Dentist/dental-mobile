@@ -1,21 +1,27 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert, ActivityIndicator } from 'react-native';
 import {
   authenticateWithBiometrics,
   captureDocumentImage,
   pickDocumentImage,
   scheduleLocalNotification,
+  hapticFeedback,
 } from '../native/resources';
+import { analizarRadiografia, HallazgoRadiografia } from '../api/adminApi';
 
 export const NativeToolsScreen: React.FC = () => {
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
   const [biometricStatus, setBiometricStatus] = useState<string | null>(null);
   const [notificationStatus, setNotificationStatus] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [aiResult, setAiResult] = useState<{ hallazgos: HallazgoRadiografia[]; resumen?: string } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const handleBiometrics = async () => {
     setBiometricStatus('Verificando...');
     const res = await authenticateWithBiometrics('Confirmar identidad para acción sensible');
     if (res.success) {
+      hapticFeedback('success');
       setBiometricStatus('✅ Biometría autenticada correctamente');
     } else {
       setBiometricStatus(`❌ Error o cancelado: ${res.error}`);
@@ -26,6 +32,8 @@ export const NativeToolsScreen: React.FC = () => {
     const uri = await captureDocumentImage();
     if (uri) {
       setCapturedUri(uri);
+      setAiResult(null);
+      setAiError(null);
     } else {
       Alert.alert('Cámara', 'Captura cancelada o sin permisos concedidos');
     }
@@ -35,6 +43,38 @@ export const NativeToolsScreen: React.FC = () => {
     const uri = await pickDocumentImage();
     if (uri) {
       setCapturedUri(uri);
+      setAiResult(null);
+      setAiError(null);
+    }
+  };
+
+  const handleAnalyzeRadiograph = async () => {
+    if (!capturedUri) return;
+    setAnalyzing(true);
+    setAiError(null);
+    setAiResult(null);
+    try {
+      const data = await analizarRadiografia(capturedUri);
+      const rawList =
+        data?.hallazgos ||
+        data?.detecciones ||
+        data?.detections ||
+        data?.predicciones ||
+        data?.data?.hallazgos ||
+        data?.data?.detecciones ||
+        [];
+      const hallazgos: HallazgoRadiografia[] = Array.isArray(rawList) ? rawList : [];
+      const resumen =
+        data?.resumen ||
+        data?.mensaje ||
+        data?.modelo ||
+        `Análisis completado (${hallazgos.length} hallazgo${hallazgos.length === 1 ? '' : 's'} detectado${hallazgos.length === 1 ? '' : 's'}).`;
+      setAiResult({ hallazgos, resumen });
+      hapticFeedback('success');
+    } catch (err: any) {
+      setAiError(err?.responseBody?.message || err?.message || 'No se pudo analizar la radiografía en MS2.');
+    } finally {
+      setAnalyzing(false);
     }
   };
 
@@ -78,11 +118,11 @@ export const NativeToolsScreen: React.FC = () => {
         ) : null}
       </View>
 
-      {/* 2. Camera & Document Picker */}
+      {/* 2. Camera & Radiograph AI Analysis (MS2 YOLO11 ONNX) */}
       <View style={styles.card} testID="native-camera-card">
-        <Text style={styles.cardTitle}>2. Captura de Documentos Clínicos</Text>
+        <Text style={styles.cardTitle}>2. Escáner de Radiografías con IA (MS2 ONNX)</Text>
         <Text style={styles.cardDesc}>
-          Captura y previsualiza imágenes de documentos. (El almacenamiento S3 llegará en fase posterior).
+          Captura o selecciona una radiografía dental para analizar patologías en tiempo real con el modelo YOLO11 ONNX de MS2.
         </Text>
         <View style={styles.buttonRow}>
           <TouchableOpacity
@@ -103,8 +143,48 @@ export const NativeToolsScreen: React.FC = () => {
 
         {capturedUri ? (
           <View style={styles.previewContainer} testID="image-preview">
-            <Text style={styles.previewTitle}>Documento capturado:</Text>
+            <Text style={styles.previewTitle}>Imagen seleccionada:</Text>
             <Image source={{ uri: capturedUri }} style={styles.image} />
+            <TouchableOpacity
+              style={[styles.actionBtn, { marginTop: 10, alignSelf: 'stretch', backgroundColor: '#7C3AED' }]}
+              onPress={handleAnalyzeRadiograph}
+              disabled={analyzing}
+              testID="analyze-radiograph-btn"
+            >
+              {analyzing ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.actionBtnText}>🧠 Analizar Radiografía con IA (MS2)</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {aiError ? (
+          <Text style={[styles.statusText, { color: '#DC2626' }]} testID="ai-radiograph-error">
+            {aiError}
+          </Text>
+        ) : null}
+
+        {aiResult ? (
+          <View style={{ marginTop: 10, padding: 10, backgroundColor: '#F5F3FF', borderRadius: 8 }} testID="ai-radiograph-result">
+            <Text style={{ fontSize: 13, fontWeight: '700', color: '#4C1D95' }}>{aiResult.resumen}</Text>
+            {aiResult.hallazgos.length === 0 ? (
+              <Text style={{ fontSize: 12, color: '#6B7280', marginTop: 4 }}>
+                Sin hallazgos patológicos relevantes detectados.
+              </Text>
+            ) : (
+              aiResult.hallazgos.map((h, idx) => {
+                const label = h.clase || h.label || `Hallazgo #${idx + 1}`;
+                const score = typeof h.confianza === 'number' ? h.confianza : typeof h.confidence === 'number' ? h.confidence : null;
+                const pct = score !== null ? ` (${Math.round((score <= 1 ? score * 100 : score))}%)` : '';
+                return (
+                  <Text key={idx} style={{ fontSize: 12, color: '#1F2937', marginTop: 4 }}>
+                    • {label}{pct}
+                  </Text>
+                );
+              })
+            )}
           </View>
         ) : null}
       </View>

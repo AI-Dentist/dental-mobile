@@ -9,10 +9,27 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.aidentist.dentalmobile"
+      "bundleIdentifier": "com.aidentist.dentalmobile",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Dental Mobile utiliza la cámara para capturar radiografías y documentos clínicos.",
+        "NSPhotoLibraryUsageDescription": "Dental Mobile accede a tu galería para seleccionar radiografías para análisis con IA.",
+        "NSMicrophoneUsageDescription": "Dental Mobile usa el micrófono para dictar consultas al asistente inteligente.",
+        "NSSpeechRecognitionUsageDescription": "Dental Mobile transcribe tu voz para generar reportes financieros.",
+        "NSFaceIDUsageDescription": "Dental Mobile usa biometría para proteger acciones sensibles y exportaciones."
+      }
     },
     "android": {
       "package": "com.aidentist.dentalmobile",
+      "versionCode": 1,
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "POST_NOTIFICATIONS",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT",
+        "VIBRATE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -28,7 +45,10 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-sharing",
-      "expo-speech-recognition"
+      "expo-speech-recognition",
+      "expo-notifications",
+      "expo-local-authentication",
+      "expo-image-picker"
     ]
   }
 }

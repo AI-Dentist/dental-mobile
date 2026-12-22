@@ -1,5 +1,6 @@
 import { extractRoles, parseJwtPayload, AppRole, computeAvailableViews, ActiveView, isTokenExpired } from './roles';
 import { getStoredTokens, saveTokens, clearStoredTokens, StoredTokens } from './tokenStorage';
+import { clearOfflineCache } from '../patient/offlineCache';
 
 export interface AuthState {
   isAuthenticated: boolean;
@@ -126,6 +127,10 @@ class AuthManager {
       (Boolean(newSub) && Boolean(currentSub) && newSub !== currentSub) ||
       (Boolean(newUsername) && Boolean(currentUsername) && newUsername !== currentUsername);
 
+    if (isDifferentUser) {
+      await clearOfflineCache();
+    }
+
     if (!this.state.isAuthenticated || isDifferentUser || options?.newSession) {
       this.sessionEpoch++;
     }
@@ -138,6 +143,7 @@ class AuthManager {
     this.sessionEpoch++;
     this.refreshPromise = null;
     await clearStoredTokens();
+    await clearOfflineCache();
     this.setState({
       isAuthenticated: false,
       accessToken: null,

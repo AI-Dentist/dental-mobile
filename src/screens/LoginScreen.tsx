@@ -87,7 +87,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess }) => {
     } catch (err: any) {
       setErrorMessage(
         err.message ||
-          'Keycloak se encuentra pendiente de despliegue en GCP o inaccesible'
+          'No se pudo contactar el servidor de identidad. Verifique su conexión a internet.'
       );
     } finally {
       setLoading(false);
@@ -125,8 +125,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess }) => {
               {errorMessage}
             </Text>
             <Text style={styles.errorAdvice}>
-              Nota: Keycloak está pendiente de despliegue en GCP. En local verifique
-              que el realm 'dental-erp' y el cliente público 'dental-mobile' estén activos.
+              Verifique su conexión e intente nuevamente. Si el problema persiste,
+              contacte al administrador de la clínica.
             </Text>
           </View>
         ) : null}

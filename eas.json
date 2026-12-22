@@ -1,0 +1,41 @@
+{
+  "cli": {
+    "version": ">= 14.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_GATEWAY_URL": "https://20-83-242-208.sslip.io",
+        "EXPO_PUBLIC_KEYCLOAK_ISSUER": "https://auth.35-237-1-132.sslip.io/realms/dental-erp",
+        "EXPO_PUBLIC_KEYCLOAK_CLIENT_ID": "dental-mobile"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_GATEWAY_URL": "https://20-83-242-208.sslip.io",
+        "EXPO_PUBLIC_KEYCLOAK_ISSUER": "https://auth.35-237-1-132.sslip.io/realms/dental-erp",
+        "EXPO_PUBLIC_KEYCLOAK_CLIENT_ID": "dental-mobile"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_GATEWAY_URL": "https://20-83-242-208.sslip.io",
+        "EXPO_PUBLIC_KEYCLOAK_ISSUER": "https://auth.35-237-1-132.sslip.io/realms/dental-erp",
+        "EXPO_PUBLIC_KEYCLOAK_CLIENT_ID": "dental-mobile"
+      }
+    }
+  }
+}

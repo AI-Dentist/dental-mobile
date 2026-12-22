@@ -4,7 +4,9 @@ import * as Sharing from 'expo-sharing';
 import * as Notifications from 'expo-notifications';
 import {
   authenticateWithBiometrics,
+  configureNotifications,
   downloadAndShareReport,
+  parseCitaDate,
   scheduleLocalNotification,
 } from '../src/native/resources';
 
@@ -26,8 +28,12 @@ jest.mock('expo-sharing', () => ({
 }));
 
 jest.mock('expo-notifications', () => ({
+  setNotificationChannelAsync: jest.fn().mockResolvedValue(undefined),
   setNotificationHandler: jest.fn(),
+  getPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
+  requestPermissionsAsync: jest.fn().mockResolvedValue({ granted: true }),
   scheduleNotificationAsync: jest.fn(),
+  AndroidImportance: { MAX: 5 },
   SchedulableTriggerInputTypes: {
     TIME_INTERVAL: 'timeInterval',
   },
@@ -100,5 +106,21 @@ describe('S5 Native Resources (Functional and boundary-mocked in tests)', () => 
         seconds: 5,
       },
     });
+  });
+
+  it('parseCitaDate parses space-separated MS3 timestamps without returning NaN', () => {
+    const parsed = parseCitaDate('2026-12-22 10:30:00');
+    expect(Number.isNaN(parsed.getTime())).toBe(false);
+    expect(parsed.toISOString()).toBe('2026-12-22T14:30:00.000Z');
+  });
+
+  it('configureNotifications sets handler, channel, and requests permissions', async () => {
+    (Notifications.getPermissionsAsync as jest.Mock).mockResolvedValueOnce({ granted: false });
+    (Notifications.requestPermissionsAsync as jest.Mock).mockResolvedValueOnce({ granted: true });
+
+    const granted = await configureNotifications();
+    expect(granted).toBe(true);
+    expect(Notifications.setNotificationHandler).toHaveBeenCalled();
+    expect(Notifications.requestPermissionsAsync).toHaveBeenCalled();
   });
 });

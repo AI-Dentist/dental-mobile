@@ -7,7 +7,7 @@ services:
       - "8081:8081"
     environment:
       - EXPO_PUBLIC_API_GATEWAY_URL=${EXPO_PUBLIC_API_GATEWAY_URL:-https://20-83-242-208.sslip.io}
-      - EXPO_PUBLIC_KEYCLOAK_ISSUER=${EXPO_PUBLIC_KEYCLOAK_ISSUER:-http://localhost:8080/realms/dental-erp}
+      - EXPO_PUBLIC_KEYCLOAK_ISSUER=${EXPO_PUBLIC_KEYCLOAK_ISSUER:-https://auth.35-237-1-132.sslip.io/realms/dental-erp}
       - EXPO_PUBLIC_KEYCLOAK_CLIENT_ID=${EXPO_PUBLIC_KEYCLOAK_CLIENT_ID:-dental-mobile}
     volumes:
       - .:/app

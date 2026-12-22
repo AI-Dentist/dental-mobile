@@ -5,7 +5,29 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import { Platform, Vibration } from 'react-native';
 import { authManager } from '../auth/AuthManager';
+
+/**
+ * Normalizes MS3 timestamps ("YYYY-MM-DD HH:mm:ss" or ISO) into a Date.
+ * Hermes returns Invalid Date for the space-separated form, so the separator is rewritten.
+ * Timestamps without an offset are interpreted as Bolivia time (UTC-4).
+ */
+export function parseCitaDate(value: string): Date {
+  let text = (value || '').trim().replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text)) text += ':00';
+  if (/T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(text)) text += '-04:00';
+  return new Date(text);
+}
+
+/** Short haptic feedback (vibration motor) for live alerts and confirmations. */
+export function hapticFeedback(kind: 'success' | 'alert' = 'success'): void {
+  try {
+    Vibration.vibrate(kind === 'alert' ? [0, 250, 120, 250] : 60);
+  } catch {
+    // vibration unavailable (simulator / web)
+  }
+}
 
 /**
  * 1. Biometrics (expo-local-authentication)
@@ -19,14 +41,12 @@ export async function authenticateWithBiometrics(
     if (!hasHardware) {
       return { success: false, error: 'Dispositivo sin hardware biométrico' };
     }
-    const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-    if (!isEnrolled) {
-      return { success: false, error: 'No hay biometría registrada en el dispositivo' };
-    }
+    // Without enrolled biometrics the OS prompt still offers the device PIN / pattern fallback.
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage,
-      fallbackLabel: 'Usar credenciales',
+      fallbackLabel: 'Usar PIN del dispositivo',
       cancelLabel: 'Cancelar',
+      disableDeviceFallback: false,
     });
     return { success: result.success, error: result.success ? undefined : result.error };
   } catch (err: any) {
@@ -87,7 +107,14 @@ export async function pickDocumentImage(): Promise<string | null> {
  * 4. Notifications (expo-notifications)
  * Local notifications for report-ready and appointment reminders.
  */
-export async function configureNotifications(): Promise<void> {
+export async function configureNotifications(): Promise<boolean> {
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'Avisos de la clínica',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+  }
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowAlert: true,
@@ -98,6 +125,10 @@ export async function configureNotifications(): Promise<void> {
       shouldShowList: true,
     }),
   });
+  const current = await Notifications.getPermissionsAsync();
+  if (current.granted) return true;
+  const asked = await Notifications.requestPermissionsAsync();
+  return asked.granted;
 }
 
 export async function scheduleLocalNotification(
@@ -133,7 +164,7 @@ export async function scheduleAppointmentReminder(
   cita: { id: string; motivo?: string | null; fechaHora: string; pacienteId?: string },
   bufferMinutes = 60
 ): Promise<AppointmentReminderScheduleResult> {
-  const citaDate = new Date(cita.fechaHora);
+  const citaDate = parseCitaDate(cita.fechaHora);
   const now = new Date();
   const diffMillis = citaDate.getTime() - now.getTime();
 
